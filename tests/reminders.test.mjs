@@ -183,23 +183,23 @@ await test('设备编辑页复用输入法；提醒模块无JS定时器、网络
   assert.ok(registry.includes('id: "agenda"'))
 })
 // Execute page methods against mocked Vela dependencies, testing persistence and IME lifecycle.
-function pageRig() {
+function pageRig(params = {}) {
   const ux = fs.readFileSync('src/pages/agenda/agenda.ux', 'utf8')
   const code = ux.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '').replace('export default', 'page =')
-  let list = [], readOk = true, saveOk = true, submitted = 0, toast = ''
+  let list = [], readOk = true, saveOk = true, submitted = 0, toast = '', submittedTitle = ''
   const ime = new Map()
   const ctx = {Date, Math, JSON, REPEAT_OPTIONS: [], WEEK_OPTIONS: [], LEAD_OPTIONS: [], defaultReminder, localDate, parseLocalDate,
     clockText: (h, m) => h + ':' + m, reminderSummary, planAlarm, activeAlarm, alarmStateText: () => '',
     openGlassIme() {}, consumeGlassIme(t, cb) { if (ime.has(t)) { const s = ime.get(t); ime.delete(t); cb(s) } },
     showToast(s) { toast = s }, triggerGC() {},
-    reminderService: {probe: () => ({available: true, reason: 'available'}), read(cb) { cb(true, []) }, submit(owner, text, cfg, cb) { submitted++; cb({ok: true, reason: 'accepted'}) }},
+    reminderService: {probe: () => ({available: true, reason: 'available'}), read(cb) { cb(true, []) }, submit(owner, text, cfg, cb) { submitted++; submittedTitle = text; cb({ok: true, reason: 'accepted'}) }},
     loadAgenda(kind, cb) { cb(readOk, JSON.parse(JSON.stringify(list))) }, saveAgenda(kind, value, cb) { if (saveOk) list = JSON.parse(JSON.stringify(value)); cb(saveOk) }
   }
   vm.createContext(ctx); vm.runInContext(code, ctx)
-  const p = ctx.page, page = Object.assign({}, p.public, JSON.parse(JSON.stringify(p.private)))
+  const p = ctx.page, page = Object.assign({}, p.public, JSON.parse(JSON.stringify(p.private)), params)
   for (const [key, val] of Object.entries(p)) if (typeof val === 'function') page[key] = val.bind(page)
   page.onInit(); page.onShow()
-  return {page, ime, get list() { return list }, get submitted() { return submitted }, get toast() { return toast }, set readOk(v) { readOk = v }, set saveOk(v) { saveOk = v }}
+  return {page, ime, get list() { return list }, get submitted() { return submitted }, get submittedTitle() { return submittedTitle }, get toast() { return toast }, set readOk(v) { readOk = v }, set saveOk(v) { saveOk = v }}
 }
 await test('页面：设备创建、编辑、完成及删除；保存失败不虚报成功', () => {
   const a = pageRig(), p = a.page
@@ -219,5 +219,39 @@ await test('页面：输入法返回保留草稿，远期仅保存，保存失�
   p.draft.reminder = defaultReminder(Date.now()); a.saveOk = false; p.saveAndSubmit(); assert.equal(a.submitted, 0)
   a.saveOk = true; p.saveAndSubmit(); assert.equal(a.submitted, 1)
   a.readOk = false; p.draft.text = '禁止覆盖'; p.saveOnly(); assert.notEqual(a.list[0].text, '禁止覆盖')
+})
+await test('创建入口：携带待办内容直接选时间，输入法往返不重复建草稿', () => {
+  const a = pageRig({kind: 'todo', createNew: '1', initialText: '取快递'}), p = a.page
+  assert.equal(p.tab, 'todo'); assert.equal(p.editing, true); assert.equal(p.draft.text, '取快递')
+  assert.equal(a.list.length, 0)
+  p.draft.reminder.hour = 18
+  p.onShow(); assert.equal(p.draft.reminder.hour, 18); assert.equal(a.list.length, 0)
+  p.draft.reminder = defaultReminder(Date.now()); p.saveAndSubmit()
+  assert.equal(a.list.length, 1); assert.equal(a.submitted, 1)
+  assert.equal(a.submittedTitle, '待办:取快递')
+  assert.equal(p.alarmPreview, '待办:取快递')
+})
+await test('原待办页：自定义和快捷添加均先选提醒时间，列表区别保存与系统接受', () => {
+  const ux = fs.readFileSync('src/pages/todo/todo.ux', 'utf8')
+  const code = ux.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '').replace('export default', 'page =')
+  const routes = [], nowConfig = defaultReminder(Date.now())
+  const list = [{id: 'a', text: '取快递', done: false, reminder: nowConfig}, {id: 'b', text: '开会', done: false, reminder: nowConfig}]
+  let saved = 0
+  const ctx = {Date, String, Object, Array, reminderSummary, activeAlarm, alarmStateText: (r) => r.state === 'accepted' ? '系统已接受' : '结果不明',
+    router: {push(o) { routes.push(o) }}, getJson(k, fb, cb) { cb(list) }, setJson() { saved++ },
+    reminderService: {read(cb) { cb(true, [{id: 'al1', owner: 'todo:a', state: 'accepted'}]) }},
+    openGlassIme() {}, consumeGlassIme() {}, initInterconnect() {}, subscribeSyncState: () => () => {},
+    vibrateShort() {}, showToast() {}, triggerGC() {}, trackScroll() {}, touchScroll() {}, hideScroll() {}, restoreScroll() {}, cancelScrollRestore() {}}
+  vm.createContext(ctx); vm.runInContext(code, ctx)
+  const def = ctx.page, p = Object.assign({}, JSON.parse(JSON.stringify(def.private)))
+  for (const [key, val] of Object.entries(def)) if (typeof val === 'function') p[key] = val.bind(p)
+  p.onInit(); p.onShow()
+  p.quickAdd('取快递'); p.quickAdd('自定义待办')
+  assert.equal(saved, 0)
+  assert.equal(routes.length, 2)
+  assert.equal(routes[0].params.createNew, '1'); assert.equal(routes[1].params.initialText, '自定义待办')
+  assert.match(p.visibleItems[0].alarmLabel, /系统已接受/)
+  assert.match(p.visibleItems[1].alarmLabel, /未提交/)
+  assert.ok(p.visibleItems[0].timeLabel.includes(':'))
 })
 console.log(`\nALL ${passed} REMINDER TESTS PASSED`)

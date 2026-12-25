@@ -36,7 +36,7 @@
             <div class="btn-secondary mt-8" onclick="clearNote"><text class="btn-text">清空备注</text></div>
           </div>
           <div class="card">
-            <text class="text-sm">事项时刻</text>
+            <text class="text-sm">{{ tab === 'todo' ? '选择待办提醒时间' : '事项时刻' }}</text>
             <text class="text-xs mt-6">以下为事项时间，提交系统时减去提前量。重复提醒立即按周期生效，不支持未来开始或截止。</text>
             <div class="row-between mt-8">
               <div class="btn-sm" onclick="changeHour(-1)"><text class="btn-sm-text">-时</text></div>
@@ -67,13 +67,14 @@
               <div class="chip {{draft.reminder.lead === lead ? 'chip-active' : ''}}" for="{{lead in leads}}" onclick="setLead(lead)"><text class="chip-text">{{ lead === 0 ? '准时' : lead + '分钟' }}</text></div>
             </div>
             <text class="text-xs text-amber">{{ planText }}</text>
+            <text class="text-sm mt-8">到时系统闹钟显示：{{ alarmPreview }}</text>
           </div>
           <div class="card">
             <text class="text-sm text-amber">{{ ownerStatus }}</text>
             <text class="text-xs mt-6">保存、编辑、完成或删除事项都不会取消系统闹钟。改提醒前须到设备系统闹钟删除旧闹钟，再到记录中确认。系统闹钟名称最多显示前10字符。</text>
           </div>
           <div class="btn-primary mb-8" onclick="saveOnly"><text class="btn-text">{{ busy ? '处理中…' : '仅保存事项' }}</text></div>
-          <div class="btn-success mb-8" onclick="saveAndSubmit"><text class="btn-text">保存并提交系统闹钟</text></div>
+          <div class="btn-success mb-8" onclick="saveAndSubmit"><text class="btn-text">{{ tab === 'todo' ? '保存待办并开启提醒' : '保存并提交系统闹钟' }}</text></div>
           <text class="text-xs text-center mb-8">提交会弹出系统确认框。请及时确认；取消、拒绝或失败不会启用提醒。返回应用不会自动补建。</text>
           <div if="{{draft.id}}" class="btn-secondary mb-8" onclick="toggleDone"><text class="btn-text">{{ draft.done ? '标记未完成' : '标记完成（不取消闹钟）' }}</text></div>
           <div if="{{draft.id}}" class="btn-danger mb-8" onclick="deleteItem"><text class="btn-text">删除事项（不取消闹钟）</text></div>
@@ -114,12 +115,12 @@ import {reminderService} from "../../common/utils/reminder-service"
 import {REPEAT_OPTIONS, WEEK_OPTIONS, LEAD_OPTIONS, defaultReminder, localDate, parseLocalDate, clockText, reminderSummary, planAlarm, activeAlarm, alarmStateText} from "../../common/engines/reminders"
 
 export default {
-  public: {kind: "schedule", editId: ""},
+  public: {kind: "schedule", editId: "", createNew: "", initialText: ""},
   private: {
     tab: "schedule", items: [], records: [], editing: false, showRecords: false,
     busy: false, loadError: false, logError: false, capability: "正在检测…", activeCount: 0,
     draft: {id: "", text: "", note: "", done: false, reminder: defaultReminder(Date.now())},
-    timeText: "", planText: "", ownerStatus: "尚未提交系统闹钟",
+    timeText: "", alarmPreview: "", planText: "", ownerStatus: "尚未提交系统闹钟",
     repeats: REPEAT_OPTIONS, leads: LEAD_OPTIONS, weekdays: WEEK_OPTIONS.map((label, idx) => ({label, idx}))
   },
   onInit() {
@@ -152,9 +153,14 @@ export default {
       this.loadError = !ok
       this._list = list
       this.refreshItems()
-      if (this.editId && !this._routeConsumed && ok) {
+      if (!this._routeConsumed && ok && (this.editId || this.createNew === "1")) {
         this._routeConsumed = true
-        this.editItem(this.editId)
+        if (this.editId) this.editItem(this.editId)
+        else {
+          this.newItem()
+          this.draft.text = String(this.initialText || "").trim().slice(0, 48)
+          this.updatePlan()
+        }
       }
     })
   },
@@ -212,10 +218,12 @@ export default {
   setRepeat(v) { if (!this.busy) { this.draft.reminder.repeat = v; this.updatePlan() } },
   setWeekday(v) { if (!this.busy) { this.draft.reminder.weekday = v; this.updatePlan() } },
   setLead(v) { if (!this.busy) { this.draft.reminder.lead = v; this.updatePlan() } },
+  reminderTitle() { return (this.tab === "todo" ? "待办:" : "日程:") + this.draft.text },
   updatePlan() {
     const r = this.draft.reminder
     this.timeText = clockText(r.hour, r.minute)
-    const p = planAlarm(r, this.draft.text, Date.now())
+    const p = planAlarm(r, this.reminderTitle(), Date.now())
+    this.alarmPreview = Array.from(this.reminderTitle()).slice(0, 10).join("")
     this.planText = p.ok ? "可申请系统闹钟：" + p.alarmTime + (r.lead ? "（已减提前量）" : "") + "；需设备支持并确认" : p.reason
   },
   updateOwnerStatus() {
@@ -227,7 +235,7 @@ export default {
   saveOnly() { this.persist(false) },
   saveAndSubmit() {
     if (this.draft.done) return showToast("已完成事项不提交新提醒，请先标记未完成")
-    const p = planAlarm(this.draft.reminder, this.draft.text, Date.now())
+    const p = planAlarm(this.draft.reminder, this.reminderTitle(), Date.now())
     if (!p.ok) return showToast(p.reason)
     if (!reminderService.probe().available) return showToast(this.capability)
     this.persist(true)
@@ -250,7 +258,7 @@ export default {
         if (!saved) { this.busy = false; return showToast("保存失败，未提交提醒") }
         this.draft = snapshot; this._list = list; this.refreshItems(); this.updateOwnerStatus()
         if (!submit) { this.busy = false; return showToast("事项已保存；系统闹钟未作变更") }
-        reminderService.submit(this.ownerKey(snapshot.id), snapshot.text, snapshot.reminder, (result) => {
+        reminderService.submit(this.ownerKey(snapshot.id), (tab === "todo" ? "待办:" : "日程:") + snapshot.text, snapshot.reminder, (result) => {
           this.busy = false
           showToast(result.reason)
           this.loadRecords(); this.updatePlan()
