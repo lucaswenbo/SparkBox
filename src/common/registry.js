@@ -53,13 +53,14 @@ export const TOOLS = [
   {id: "livefeed", category: "info", name: "实时资讯", desc: "AstroBox同步天气新闻股市", icon: "/common/icons/cat_sync.png", page: "/pages/live-feed", params: {}},
   {id: "reference", category: "info", name: "元素与急救", desc: "118元素周期表与应急速查", icon: "/common/icons/t_cpu.png", page: "/pages/reference", params: {}},
 
-  // ==================== 2. 日程与记录 (17) ====================
+  // ==================== 2. 日程与记录 (18) ====================
   {id: "bodybattery", category: "schedule", name: "身体电量", desc: "心情、饮水、作息与咖啡因健康摘要", icon: "/common/icons/t_battery.png", page: "/pages/body-battery", params: {}},
   {id: "mood", category: "schedule", name: "静心轨迹", desc: "心情评分、近3日报告与减压分析", icon: "/common/icons/t_mood.png", page: "/pages/mood", params: {}},
   {id: "notes", category: "schedule", name: "笔记本", desc: "便签编辑、扫码分享、同步", icon: "/common/icons/t_note.png", page: "/pages/notes", params: {}},
   {id: "reader", category: "schedule", name: "歌词与阅读", desc: "全屏文本工具栏与传文", icon: "/common/icons/t_music.png", page: "/pages/reader", params: {}},
   {id: "ebook", category: "schedule", name: "电子书", desc: "手机导入TXT/EPUB章节阅读", icon: "/common/icons/t_book.png", page: "/pages/ebook", params: {}},
   {id: "passbox", category: "schedule", name: "票夹取件码", desc: "快递取件码、高铁与航班票夹", icon: "/common/icons/t_note.png", page: "/pages/passbox", params: {}},
+  {id: "agenda", category: "schedule", name: "离线日程提醒", desc: "本地日程与原生闹钟，依设备支持", icon: "/common/icons/cat_schedule.png", page: "/pages/agenda", params: {}},
   {id: "todo", category: "schedule", name: "待办清单", desc: "可勾选购物与日常待办清单", icon: "/common/icons/t_target.png", page: "/pages/todo", params: {}},
   {id: "hiit", category: "schedule", name: "间歇与倒计时", desc: "HIIT/Tabata训练与场景倒计时", icon: "/common/icons/t_timer.png", page: "/pages/hiit", params: {}},
   {id: "habits", category: "schedule", name: "日常打卡", desc: "习惯追踪与连胜统计", icon: "/common/icons/t_leaf.png", page: "/pages/habits", params: {}},

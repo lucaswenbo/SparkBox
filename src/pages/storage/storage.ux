@@ -156,6 +156,7 @@
 
         <div if="{{confirmAction === 'all'}}" class="card mt-8">
           <text class="text-md text-center">确认清空 SparkBox 全部数据？</text>
+          <text class="text-xs text-amber mt-8">清空数据不会取消系统闹钟，且会丢失提醒提交记录。请先到设备系统闹钟手动移除旧提醒。</text>
           <text class="text-xs text-center mt-6">将删除所有缓存、电子书、相册、离线地图、便签、课表与动态口令</text>
           <div class="row-between mt-10">
             <div class="btn-secondary flex-1 mr-6" onclick="cancelConfirm">

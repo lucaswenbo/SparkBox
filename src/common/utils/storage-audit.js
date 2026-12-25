@@ -43,6 +43,8 @@ export const KNOWN_STORAGE_KEYS = [
   "g2048_best",
   "passbox",
   "todos",
+  "agenda_items",
+  "agenda_alarm_log",
   "fx_rates",
   "custom_flashcards",
   "marquee_custom",

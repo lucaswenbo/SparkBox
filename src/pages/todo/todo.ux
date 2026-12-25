@@ -4,6 +4,10 @@
   <stack class="page-stack">
     <scroll id="mainScroll" class="scroll-body" scroll-y="true" bounces="true" onscroll="onPageScroll" ontouchstart="onPageTouch">
       <div class="content-wrap">
+        <div class="card">
+          <div class="btn-primary" onclick="openAgenda"><text class="btn-text">离线日程与待办提醒</text></div>
+          <text class="text-xs mt-6">点击事项勾选，点编辑设置提醒。勾选、删除、同步不会取消系统闹钟，须在设备系统闹钟中手动移除。</text>
+        </div>
         <div class="card hero-card">
           <div class="row-between">
             <text class="text-sm">待办进度</text>
@@ -26,13 +30,13 @@
           class="card-row todo-row {{item.done ? 'todo-done' : ''}}"
           for="{{item in visibleItems}}"
           tid="id"
-          onclick="toggleTodo(item)"
           onlongpress="deleteTodo(item)"
         >
-          <div class="chk-box {{item.done ? 'chk-on' : ''}}">
+          <div class="chk-box {{item.done ? 'chk-on' : ''}}" onclick="toggleTodo(item)">
             <text class="chk-mark">{{ item.done ? "OK" : "" }}</text>
           </div>
-          <text class="text-md flex-1 {{item.done ? 'todo-txt-done' : ''}}">{{ item.text }}</text>
+          <text class="text-md flex-1 {{item.done ? 'todo-txt-done' : ''}}" onclick="toggleTodo(item)">{{ item.text }}</text>
+          <div class="btn-sm ml-6" onclick="editTodo(item)"><text class="btn-sm-text">编辑</text></div>
         </div>
 
         <div if="{{visibleItems.length === 0}}" class="card col-center empty-box">
@@ -104,6 +108,12 @@ export default {
   onPageTouch() {
     touchScroll(this)
   },
+  openAgenda() {
+    router.push({uri: "/pages/agenda", params: {kind: "todo"}})
+  },
+  editTodo(item) {
+    router.push({uri: "/pages/agenda", params: {kind: "todo", editId: item.id}})
+  },
   openTodoIme() {
     vibrateShort()
     openGlassIme({target: "todo", placeholder: "输入待办事项...", sendLabel: "添加"})
@@ -147,6 +157,7 @@ export default {
   },
   toggleTodo(item) {
     vibrateShort()
+    if (item.reminder) showToast("完成状态不取消系统闹钟，请在系统中核对")
     const next = this.items.map((x) => (x.id === item.id ? Object.assign({}, x, {done: !x.done}) : x))
     this.saveTodos(next)
   },
@@ -173,13 +184,13 @@ export default {
     this._delId = ""
     const next = this.items.filter((x) => x.id !== item.id)
     this.saveTodos(next)
-    showToast("已删除该事项")
+    showToast("已删除事项；系统闹钟未取消，请手动核对")
   },
   clearDone() {
     vibrateShort()
     const next = this.items.filter((x) => !x.done)
     this.saveTodos(next)
-    showToast("已清除已完成项")
+    showToast("已清理本地事项；系统闹钟须手动移除")
   },
   openSync() {
     vibrateShort()
