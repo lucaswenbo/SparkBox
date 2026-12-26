@@ -29,9 +29,9 @@ jobs:
           npm test
       - uses: actions/upload-artifact@v4
         with:
-          name: SparkBox-1.0.72-RPK
+          name: SparkBox-1.0.73-RPK
           path: |
-            dist/*.1.0.72.rpk
+            dist/*.1.0.73.rpk
             dist/SHA256SUMS.txt
             docs/offline-reminders.md
             docs/vela-alarm-research.md

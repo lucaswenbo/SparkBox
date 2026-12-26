@@ -237,4 +237,120 @@ await test('已清理凭据被历史裁剪后的迟到回调：恢复核对快�
   assert.ok(log.some((r) => r.owner === 'todo:new' && r.state === 'pending')); assert.equal(a.calls.length, count)
   a.calls[0].success(); assert.equal(JSON.parse(a.io.db.get(ALARM_LOG_KEY)).filter((r) => r.id === firstId).length, 1)
 })
+await test('同ID还原改变标题、周期或移除提醒时先刷新预览，重新确认后才调用原生', () => {
+  for (const field of ['title', 'daily', 'legacy']) {
+    const a = setup(true), p = a.p
+    p.editItem('a')
+    const item = a.list[0]
+    if (field === 'title') item.text = '新标题'
+    if (field === 'daily') { item.reminder.repeat = 'daily'; item.reminder.minute = (item.reminder.minute + 1) % 60 }
+    if (field === 'legacy') delete item.reminder
+    a.plugin.applyIncomingPayload('restore', '', {todos: [item]}, () => {})
+    p.saveAndSubmit(); a.io.flush()
+    assert.equal(a.calls.length, 0); assert.equal(p.busy, false)
+    assert.match(a.ctx.messages.at(-1), /未提交闹钟/)
+    assert.equal(p.alarmPreview, '待办:' + item.text)
+    assert.equal(p.timeText, reminders.clockText(p.draft.reminder.hour, p.draft.reminder.minute))
+    if (field === 'legacy') { assert.equal(a.list[0].reminder, undefined); p.changeHour(1) }
+    p.saveAndSubmit(); a.io.flush()
+    assert.equal(a.calls.length, 1); assert.equal(a.calls[0].message, p.alarmPreview)
+    assert.equal(a.calls[0].minute, p.draft.reminder.minute)
+    if (field === 'daily') assert.deepEqual(a.calls[0].days, [0,1,2,3,4,5,6])
+  }
+})
+await test('编辑页完成状态写失败不改变草稿，后续保存备注不带入失败的操作', () => {
+  const a = setup(true), p = a.p
+  p.editItem('a'); p.draft.note = '备注'; a.io.failWrites = true; p.toggleDone()
+  assert.equal(p.draft.done, false); a.io.flush()
+  assert.equal(p.draft.done, false); assert.equal(a.list[0].done, false)
+  a.io.failWrites = false; p.saveOnly(); a.io.flush()
+  assert.equal(a.list[0].note, '备注'); assert.equal(a.list[0].done, false)
+})
+await test('迟到明确拒绝不重新激活已清理记录，迟到成功和未知结果刷新当前页面', () => {
+  for (const code of [201, 202, 300, 0]) {
+    const a = setup(), p = a.p
+    p.editItem('a'); p.saveAndSubmit(); p.stopWaiting(); p.openRecords()
+    const id = p.records[0].id
+    p.confirmRemoved(id); p.confirmRemoved(id)
+    assert.equal(p.activeCount, 0)
+    if (code) a.calls[0].fail({}, code)
+    else a.calls[0].success()
+    const refused = code === 201 || code === 202
+    assert.equal(p.activeCount, refused ? 0 : 1)
+    assert.equal(p.records[0].state, refused ? 'cleared' : 'pending')
+    p.closeRecords(); p.editItem('a'); p.saveAndSubmit()
+    assert.equal(a.calls.length, refused ? 2 : 1)
+  }
+})
+await test('插件覆盖同名同周期待办不重复调用，改短名可区分不同事项，重复项明确提示删除', () => {
+  const a = setup(), p = a.p
+  p.editItem('a'); p.setRepeat('daily'); p.saveAndSubmit(); a.calls[0].success()
+  const cfg = copy(a.list[0].reminder)
+  p.openRecords(); p.confirmRemoved(p.records[0].id)
+  assert.match(a.ctx.messages.at(-1), /重复闹钟.*系统删除/); assert.equal(p.activeCount, 1)
+  p.closeRecords(); p.closeEditor()
+  let message
+  a.plugin.applyIncomingPayload('todo', '', {mode:'replace', items:['取快递']}, (ok, msg) => { message = msg })
+  assert.match(message, /旧系统闹钟未取消/)
+  p.onShow(); p.editItem(a.list[0].id); p.draft.reminder = cfg; p.saveAndSubmit()
+  assert.equal(a.calls.length, 1); assert.match(a.ctx.messages.at(-1), /同名/)
+  p.draft.reminder.shortName = '另一件快递'; p.updatePlan(); p.saveAndSubmit()
+  assert.equal(a.calls.length, 2); assert.equal(a.calls[1].message, '另一件快递')
+  let trace
+  a.ai.executeAgentActions([{op:'del_todo', text:'取快递'}], (result) => { trace = result.traces[0].t })
+  assert.match(trace, /闹钟未取消/)
+})
+await test('闹钟短名与完整原文分开保存，恢复自动短名与预览一致', () => {
+  const a = setup(), p = a.p
+  p.editItem('a'); p.draft.text = '甲'.repeat(48)
+  a.ctx.consumeGlassIme = (key, cb) => { if (key === 'agenda_short') cb('复查血糖') }
+  p.onShow(); assert.equal(p.alarmPreview, '复查血糖')
+  p.resetShortName(); assert.equal(p.alarmPreview, '待办:' + '甲'.repeat(7))
+  p.onShow(); p.saveAndSubmit(); a.calls[0].success()
+  assert.equal(a.calls[0].message, '复查血糖'); assert.equal(p.records[0].title, '待办:' + '甲'.repeat(48))
+})
+await test('提交前退出页面不弹框，重进后停止旧请求不丢失新草稿', () => {
+  for (let steps = 0; steps <= 3; steps++) {
+    const a = setup(true); a.p.editItem('a'); a.p.saveAndSubmit()
+    for (let i = 0; i < steps; i++) a.io.tasks.shift()()
+    a.p.onDestroy(); a.io.flush()
+    assert.equal(a.calls.length, 0); assert.equal(a.app._sbReminders.isBusy(), false)
+  }
+  const a = setup(); a.p.editItem('a'); a.p.saveAndSubmit(); a.p.onDestroy()
+  const p = page('agenda', client(a.app, a.io.storage), a.app, {kind:'todo'})
+  p.editItem('a'); p.draft.note = '新草稿'; p.stopWaiting()
+  assert.equal(p.editing, true); assert.equal(p.draft.note, '新草稿')
+})
+await test('时间回拨与重建服务不产生重复凭据ID', () => {
+  const io = storeRig(), now = Date.now()
+  for (let i = 0; i < 2; i++) {
+    const s = createReminderService({storage: io.storage, now: () => now, loadAlarm: () => ({getProvider: () => 'ok', setAlarm: o => o.success()})})
+    let result
+    s.submit('todo:' + i, '项目' + i, reminders.defaultReminder(now), r => { result = r })
+    assert.ok(result.ok)
+  }
+  const records = JSON.parse(io.db.get(ALARM_LOG_KEY))
+  assert.equal(records.length, 2); assert.notEqual(records[0].id, records[1].id)
+})
+await test('夏令时缺失时间拒绝，预写和确认时切换时区分别中止与待核对', () => {
+  const previous = process.env.TZ
+  try {
+    process.env.TZ = 'America/New_York'
+    const t = new Date(2027, 2, 14, 0).getTime()
+    assert.equal(reminders.planAlarm({...reminders.defaultReminder(t), hour:2, minute:30}, '复查', t).ok, false)
+    for (const duringWrite of [true, false]) {
+      process.env.TZ = 'Asia/Shanghai'
+      const io = storeRig(true), now = new Date(2027, 2, 14, 10).getTime(), calls = []
+      const s = createReminderService({storage: io.storage, now: () => now, loadAlarm: () => ({getProvider: () => 'ok', setAlarm: o => calls.push(o)})})
+      let result
+      s.submit('todo:a','复查',reminders.defaultReminder(now), r => { result = r })
+      if (!duringWrite) io.flush()
+      process.env.TZ = 'Asia/Tokyo'
+      if (!duringWrite) calls[0].success()
+      io.flush()
+      assert.equal(calls.length, duringWrite ? 0 : 1); assert.equal(result.ok, false)
+      assert.equal(JSON.parse(io.db.get(ALARM_LOG_KEY))[0].state, duringWrite ? 'rejected' : 'pending')
+    }
+  } finally { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous }
+})
 console.log(`\nALL ${passed} REVIEW REGRESSION TESTS PASSED`)

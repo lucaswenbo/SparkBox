@@ -176,7 +176,7 @@ function runOne(act, done) {
           }
           nl.push(x)
         }
-        l = nl; msg = hit ? (op === "done_todo" ? "完成待办: " : "删除待办: ") + hit : "未找到待办: " + q
+        l = nl; msg = hit ? (op === "done_todo" ? "完成待办: " : "删除待办: ") + hit + "（系统闹钟未取消，请核对）" : "未找到待办: " + q
         if (!hit) { rc = "fail"; rsn = "not_found" }
         note = (hit || q).slice(0, 20)
       }

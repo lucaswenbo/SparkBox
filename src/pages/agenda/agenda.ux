@@ -35,8 +35,10 @@
         <div if="{{editing}}" class="col-full">
           <div class="card">
             <text class="text-xs">{{ tab === 'todo' ? '待办内容' : '日程标题' }} · 点击修改</text>
-            <div class="btn-secondary mt-8" onclick="editTitle"><text class="btn-text">{{ draft.text || '输入事项' }}</text></div>
-            <div class="btn-secondary mt-8" onclick="editNote"><text class="btn-text">{{ draft.note || '添加备注' }}</text></div>
+            <text if="{{draft.text}}" class="text-md mt-6" onclick="editTitle">{{ draft.text }}</text>
+            <div class="btn-secondary mt-8" onclick="editTitle"><text class="btn-text">{{ draft.text ? '修改事项' : '输入事项' }}</text></div>
+            <text if="{{draft.note}}" class="text-sm mt-6" onclick="editNote">{{ draft.note }}</text>
+            <div class="btn-secondary mt-8" onclick="editNote"><text class="btn-text">{{ draft.note ? '修改备注' : '添加备注' }}</text></div>
             <div class="btn-secondary mt-8" onclick="clearNote"><text class="btn-text">清空备注</text></div>
           </div>
           <div class="card">
@@ -49,9 +51,9 @@
             </div>
             <div class="row-between mt-8">
               <div class="btn-sm" onclick="changeMinute(-1)"><text class="btn-sm-text">-分</text></div>
-              <div class="btn-sm" onclick="editTime"><text class="btn-sm-text">输入时间</text></div>
               <div class="btn-sm" onclick="changeMinute(1)"><text class="btn-sm-text">+分</text></div>
             </div>
+            <div class="btn-secondary mt-8" onclick="editTime"><text class="btn-text">输入时间</text></div>
             <text class="section-label">重复</text>
             <div class="row-wrap">
               <div class="chip {{draft.reminder.repeat === opt.id ? 'chip-active' : ''}}" for="{{opt in repeats}}" onclick="setRepeat(opt.id)"><text class="chip-text">{{ opt.label }}</text></div>
@@ -71,15 +73,17 @@
               <div class="chip {{draft.reminder.lead === lead ? 'chip-active' : ''}}" for="{{lead in leads}}" onclick="setLead(lead)"><text class="chip-text">{{ lead === 0 ? '准时' : lead + '分钟' }}</text></div>
             </div>
             <text class="text-xs text-amber">{{ planText }}</text>
-            <text class="text-sm mt-8">到时系统闹钟显示：{{ alarmPreview }}</text>
+            <text class="text-sm mt-8">闹钟短名预览：{{ alarmPreview }}</text>
+            <div class="btn-secondary mt-8" onclick="editShortName"><text class="btn-text">修改闹钟短名</text></div>
+            <div if="{{draft.reminder.shortName}}" class="btn-secondary mt-8" onclick="resetShortName"><text class="btn-text">恢复自动短名</text></div>
           </div>
           <div class="card">
             <text class="text-sm text-amber">{{ ownerStatus }}</text>
-            <text class="text-xs mt-6">保存、编辑、完成或删除事项都不会取消系统闹钟。改提醒前须到设备系统闹钟删除旧闹钟，再到记录中确认。系统闹钟名称最多显示前10字符。</text>
+            <text class="text-xs mt-6">保存、编辑、完成或删除事项都不会取消系统闹钟。改提醒前须到设备系统闹钟删除旧闹钟，再到记录中确认。短名取前10字符，实际显示由设备决定。</text>
           </div>
           <div class="btn-primary mb-8" onclick="saveOnly"><text class="btn-text">{{ busy ? '处理中…' : '仅保存事项' }}</text></div>
           <div class="btn-success mb-8" onclick="saveAndSubmit"><text class="btn-text">{{ tab === 'todo' ? '保存待办并开启提醒' : '保存并提交系统闹钟' }}</text></div>
-          <text class="text-xs text-center mb-8">提交会弹出系统确认框。请及时确认；取消、拒绝或失败不会启用提醒。返回应用不会自动补建。</text>
+          <text class="text-xs text-center mb-8">提交会弹出系统确认框。请及时确认；明确拒绝不会创建。结果不明时请先核对系统闹钟。返回应用不会自动补建。</text>
           <div if="{{draft.id}}" class="btn-secondary mb-8" onclick="toggleDone"><text class="btn-text">{{ draft.done ? '标记未完成' : '标记完成（不取消闹钟）' }}</text></div>
           <div if="{{draft.id}}" class="btn-danger mb-8" onclick="deleteItem"><text class="btn-text">删除事项（不取消闹钟）</text></div>
           <div class="btn-secondary mb-8" onclick="openRecords"><text class="btn-text">核对系统闹钟记录</text></div>
@@ -99,7 +103,7 @@
             <text class="text-sm mt-6">{{ record.summary }}</text>
             <text class="text-xs mt-6">{{ record.displayTime }}</text>
             <text class="text-xs text-amber mt-6">{{ record.stateText }}</text>
-            <div if="{{record.active}}" class="btn-secondary mt-8" onclick="confirmRemoved(record.id)"><text class="btn-text">我已在系统中移除／已响铃</text></div>
+            <div if="{{record.active}}" class="btn-secondary mt-8" onclick="confirmRemoved(record.id)"><text class="btn-text">已核对并移除闹钟</text></div>
           </div>
           <text if="{{records.length === 0 && !logError}}" class="text-sm mb-8">暂无提交记录。</text>
           <div class="btn-secondary mt-8" onclick="closeRecords"><text class="btn-text">返回</text></div>
@@ -117,7 +121,7 @@ import {showToast, triggerGC} from "../../common/utils/hardware"
 import {bindAgendaStore, loadAgenda, mutateAgenda} from "../../common/utils/agenda-store"
 import {bindReminderService, reminderService} from "../../common/utils/reminder-service"
 import {mergeAgendaDraft, deleteAgendaDraft} from "../../common/engines/agenda-store-core"
-import {REPEAT_OPTIONS, WEEK_OPTIONS, LEAD_OPTIONS, defaultReminder, localDate, parseLocalDate, clockText, reminderSummary, planAlarm, activeAlarm, alarmStateText} from "../../common/engines/reminders"
+import {REPEAT_OPTIONS, WEEK_OPTIONS, LEAD_OPTIONS, defaultReminder, localDate, parseLocalDate, clockText, reminderSummary, planAlarm, alarmMessage, activeAlarm, alarmStateText} from "../../common/engines/reminders"
 
 export default {
   public: {kind: "schedule", editId: "", createNew: "", initialText: ""},
@@ -138,11 +142,17 @@ export default {
     this.checkCapability()
   },
   onShow() {
-    if (reminderService.canStopWaiting()) this.awaitingReminder = true
+    this._visible = true
+    if (!this._unsubscribe) this._unsubscribe = reminderService.subscribe(() => {
+      if (!this.busy) this.awaitingReminder = reminderService.canStopWaiting()
+      this.loadRecords()
+    })
+    this.awaitingReminder = reminderService.canStopWaiting()
     this.loadItems()
     this.loadRecords()
     const apply = (target, fn) => consumeGlassIme(target, (text) => { if (this.editing && !this.busy) { fn(text); this.updatePlan() } }, this)
     apply("agenda_title", (s) => { this.draft.text = s.slice(0, 48) })
+    apply("agenda_short", (s) => { this.draft.reminder.shortName = Array.from(s.trim()).slice(0, 10).join("") })
     apply("agenda_note", (s) => { this.draft.note = s.slice(0, 120) })
     apply("agenda_date", (s) => { if (parseLocalDate(s)) this.draft.reminder.date = s; else showToast("请输入有效日期，如 2026-12-25") })
     apply("agenda_time", (s) => {
@@ -152,12 +162,17 @@ export default {
     })
     if (this.editing) this.updatePlan()
   },
-  onDestroy() { this._destroyed = true; triggerGC() },
+  onHide() {
+    this._visible = false
+    if (this._unsubscribe) this._unsubscribe()
+    this._unsubscribe = null
+  },
+  onDestroy() { this._destroyed = true; this.onHide(); triggerGC() },
   checkCapability() { this.capability = reminderService.probe().reason },
   loadItems() {
     const tab = this.tab
     loadAgenda(tab, (ok, list) => {
-      if (tab !== this.tab) return
+      if (this._destroyed || tab !== this.tab) return
       this.loadError = !ok
       this._list = list
       this.refreshItems()
@@ -173,7 +188,9 @@ export default {
     })
   },
   loadRecords() {
+    const request = this._recordRequest = (this._recordRequest || 0) + 1
     reminderService.read((ok, list) => {
+      if (this._destroyed || request !== this._recordRequest) return
       this.logError = !ok
       this._log = list
       this.activeCount = list.filter(activeAlarm).length
@@ -211,6 +228,8 @@ export default {
     this.editing = true; this.updatePlan(); this.updateOwnerStatus()
   },
   editTitle() { if (!this.busy) openGlassIme({target: "agenda_title", initial: this.draft.text, placeholder: "输入事项（最多48字）", sendLabel: "确定"}) },
+  editShortName() { if (!this.busy) openGlassIme({target: "agenda_short", initial: this.alarmPreview, placeholder: "最多10字", sendLabel: "确定"}) },
+  resetShortName() { if (!this.busy) { this.draft.reminder.shortName = ""; this.updatePlan() } },
   editNote() { if (!this.busy) openGlassIme({target: "agenda_note", initial: this.draft.note, placeholder: "输入备注（最多120字）", sendLabel: "确定"}) },
   clearNote() { if (!this.busy) this.draft.note = "" },
   editDate() { if (!this.busy) openGlassIme({target: "agenda_date", initial: this.draft.reminder.date, placeholder: "YYYY-MM-DD", sendLabel: "确定"}) },
@@ -233,7 +252,7 @@ export default {
     const r = this.draft.reminder
     this.timeText = clockText(r.hour, r.minute)
     const p = planAlarm(r, this.reminderTitle(), Date.now())
-    this.alarmPreview = Array.from(this.reminderTitle()).slice(0, 10).join("")
+    this.alarmPreview = alarmMessage(r, this.reminderTitle())
     this.planText = p.ok ? "可申请系统闹钟：" + p.alarmTime + (r.lead ? "（已减提前量）" : "") + "；需设备支持并确认" : p.reason
   },
   updateOwnerStatus() {
@@ -247,35 +266,46 @@ export default {
     if (this.draft.done) return showToast("已完成事项不提交新提醒，请先标记未完成")
     const p = planAlarm(this.draft.reminder, this.reminderTitle(), Date.now())
     if (!p.ok) return showToast(p.reason)
-    if (!reminderService.probe().available) return showToast(this.capability)
+    const capability = reminderService.probe()
+    this.capability = capability.reason
+    if (!capability.available) return showToast("本次未保存，请点仅保存事项")
     this.persist(true)
   },
-  persist(submit) {
+  persist(submit, toggle) {
     if (this.busy || this.loadError) return
     const text = String(this.draft.text || "").trim()
     if (!text) return showToast("请先输入事项")
     this.busy = true
     const snapshot = JSON.parse(JSON.stringify(this.draft)), tab = this.tab
     snapshot.text = text.slice(0, 48)
+    if (toggle) snapshot.done = !snapshot.done
     if (!snapshot.id) snapshot.id = "ag_" + Date.now() + "_" + Math.floor(Math.random() * 100000)
     const baseline = this._baseline ? JSON.parse(JSON.stringify(this._baseline)) : null
     mutateAgenda(tab, (list) => mergeAgendaDraft(list, baseline, snapshot), (saved, list, result) => {
+      if (this._destroyed) return
       if (!saved) { this.busy = false; return showToast(result.reason || "保存失败，未提交提醒") }
       this.draft = JSON.parse(JSON.stringify(result.item)); this._baseline = JSON.parse(JSON.stringify(result.item))
-      this._list = list; this.refreshItems(); this.updateOwnerStatus()
+      // The merge may have adopted another writer's title, schedule or legacy item.
+      const changed = snapshot.text !== result.item.text || JSON.stringify(snapshot.reminder) !== JSON.stringify(result.item.reminder)
+      if (!this.draft.reminder || typeof this.draft.reminder !== "object") this.draft.reminder = defaultReminder(Date.now())
+      this._list = list; this.refreshItems(); this.updateOwnerStatus(); this.updatePlan()
       if (!submit) { this.busy = false; return showToast("事项已保存；系统闹钟未作变更") }
       if (result.item.done) { this.busy = false; return showToast("事项已由其他入口完成，已保留最新状态，未提交提醒") }
+      if (changed || !this._visible) {
+        this.busy = false
+        return showToast("已保存，未提交闹钟。请核对最新标题和时间后重新开启")
+      }
       this.awaitingReminder = true
       reminderService.submit(this.ownerKey(result.item.id), (tab === "todo" ? "待办:" : "日程:") + result.item.text, result.item.reminder, (answer) => {
         if (this._destroyed) return
         this.busy = false; this.awaitingReminder = false
         showToast(answer.reason)
         this.loadRecords(); this.updatePlan()
-      })
+      }, () => this._visible && !this._destroyed)
     })
   },
 
-  toggleDone() { if (!this.busy) { this.draft.done = !this.draft.done; this.persist(false) } },
+  toggleDone() { this.persist(false, true) },
   deleteItem() {
     if (this.busy) return
     if (!this.confirmAction("delete:" + this.draft.id, "再点一次删除本地事项；系统闹钟仍需手动移除")) return
@@ -290,8 +320,10 @@ export default {
   },
   stopWaiting() {
     if (!this.awaitingReminder) return
+    const ownSubmission = this.busy
     if (!reminderService.stopWaiting()) return showToast("仍在保存提交记录，请稍后再试")
-    this.busy = false; this.awaitingReminder = false; this.editing = false
+    this.awaitingReminder = false
+    if (ownSubmission) this.editing = false
     this.loadItems(); this.loadRecords()
   },
 
@@ -306,7 +338,12 @@ export default {
   closeRecords() { if (this.busy) return; this.showRecords = false; this.editing = !!this._wasEditing; this.updateOwnerStatus() },
   confirmRemoved(id) {
     if (this.busy) return
-    if (!this.confirmAction("removed:" + id, "仅在你已检查系统并删除旧闹钟／响铃结束后，再点一次确认；本操作不会取消闹钟")) return
+    const record = this.records.find((r) => r.id === id && r.active)
+    if (!record) return
+    const message = record.payload.days ? "重复闹钟响过仍会再响。仅在系统删除后再点确认" :
+      record.state === "accepted" && record.at <= Date.now() && !record.timeUnverified ?
+        "请核对一次闹钟已结束或已移除，再点确认" : "请先确认系统中没有该闹钟，再点确认"
+    if (!this.confirmAction("removed:" + id, message)) return
     this.busy = true
     reminderService.confirmRemoved(id, (ok) => { this.busy = false; showToast(ok ? "已记录你的确认，未调用取消接口" : "记录保存失败，请重试"); this.loadRecords() })
   },

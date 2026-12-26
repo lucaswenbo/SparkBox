@@ -105,6 +105,7 @@ export default {
   onShow() {
     initInterconnect(true, this)
     this.loadTodos()
+    if (!this._unsubscribeAlarm) this._unsubscribeAlarm = reminderService.subscribe(() => this.loadReminderRecords())
     this.loadReminderRecords()
     consumeGlassIme("todo", (txt) => {
       this.quickAdd(txt.slice(0, 48))
@@ -112,6 +113,8 @@ export default {
     restoreScroll(this, "mainScroll", "m")
   },
   onHide() {
+    if (this._unsubscribeAlarm) this._unsubscribeAlarm()
+    this._unsubscribeAlarm = null
     hideScroll(this)
   },
   onPageScroll(e) {
@@ -131,6 +134,8 @@ export default {
     openGlassIme({target: "todo", placeholder: "输入待办事项...", sendLabel: "选时间"})
   },
   onDestroy() {
+    if (this._unsubscribeAlarm) this._unsubscribeAlarm()
+    this._destroyed = true
     cancelScrollRestore(this)
     if (this._unsub) {
       this._unsub()
@@ -146,7 +151,9 @@ export default {
     })
   },
   loadReminderRecords() {
+    const request = this._recordRequest = (this._recordRequest || 0) + 1
     reminderService.read((ok, records) => {
+      if (this._destroyed || request !== this._recordRequest) return
       this.alarmLogError = !ok
       this.alarmRecords = records
       this.refreshView()

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
-import {planAlarm, defaultReminder, parseLocalDate, localDate, validateReminder, reminderSummary, activeAlarm} from '../src/common/engines/reminders.js'
+import {alarmMessage, planAlarm, defaultReminder, parseLocalDate, localDate, validateReminder, reminderSummary, activeAlarm} from '../src/common/engines/reminders.js'
 import {createAgendaCoordinator, mergeAgendaDraft, deleteAgendaDraft} from "../src/common/engines/agenda-store-core.js"
 import {createReminderService, ALARM_LOG_KEY} from '../src/common/engines/reminder-service-core.js'
 
@@ -158,8 +158,8 @@ await test('人工确认只更新凭据，不调用取消接口；可在核对�
 })
 await test('未处理记录限制与不同事项互不覆盖', async () => {
   const a = rig()
-  for (let i = 0; i < 40; i++) assert.equal((await submit(a.service, config(), 'schedule:' + i)).ok, true)
-  assert.equal((await submit(a.service, config(), 'schedule:40')).ok, false)
+  for (let i = 0; i < 40; i++) assert.equal((await submit(a.service, config({minute: i + 1}), 'schedule:' + i)).ok, true)
+  assert.equal((await submit(a.service, config({minute: 41}), 'schedule:40')).ok, false)
   assert.equal((await read(a.service)).list.length, 40)
 })
 await test('预写跨越提醒时刻时中止提交', async () => {
@@ -191,10 +191,10 @@ function pageRig(params = {}) {
   const ime = new Map()
   const coordinator = createAgendaCoordinator({get(o) { readOk ? o.success(JSON.stringify(list)) : o.fail() }, set(o) { if (!saveOk) return o.fail(); list = JSON.parse(o.value); o.success() }})
   const ctx = {Date, Math, JSON, mergeAgendaDraft, deleteAgendaDraft, bindAgendaStore() {}, bindReminderService() {}, REPEAT_OPTIONS: [], WEEK_OPTIONS: [], LEAD_OPTIONS: [], defaultReminder, localDate, parseLocalDate,
-    clockText: (h, m) => h + ':' + m, reminderSummary, planAlarm, activeAlarm, alarmStateText: () => '',
+    clockText: (h, m) => h + ':' + m, reminderSummary, planAlarm, alarmMessage, activeAlarm, alarmStateText: () => '',
     openGlassIme() {}, consumeGlassIme(t, cb) { if (ime.has(t)) { const s = ime.get(t); ime.delete(t); cb(s) } },
     showToast(s) { toast = s }, triggerGC() {},
-    reminderService: {canStopWaiting: () => false, probe: () => ({available: true, reason: 'available'}), read(cb) { cb(true, []) }, submit(owner, text, cfg, cb) { submitted++; submittedTitle = text; cb({ok: true, reason: 'accepted'}) }},
+    reminderService: {subscribe() {}, canStopWaiting: () => false, probe: () => ({available: true, reason: 'available'}), read(cb) { cb(true, []) }, submit(owner, text, cfg, cb) { submitted++; submittedTitle = text; cb({ok: true, reason: 'accepted'}) }},
     loadAgenda(kind, cb) { coordinator.read(kind, cb) }, mutateAgenda(kind, reducer, cb) { coordinator.mutate(kind, reducer, cb) }
   }
   vm.createContext(ctx); vm.runInContext(code, ctx)
@@ -241,7 +241,7 @@ await test('原待办页：自定义和快捷添加均先选提醒时间，列�
   let saved = 0
   const ctx = {Date, String, Object, Array, reminderSummary, activeAlarm, alarmStateText: (r) => r.state === 'accepted' ? '系统已接受' : '结果不明',
     router: {push(o) { routes.push(o) }}, bindAgendaStore() {}, bindReminderService() {}, loadAgenda(k, cb) { cb(true, list) }, mutateAgenda() { saved++ },
-    reminderService: {read(cb) { cb(true, [{id: 'al1', owner: 'todo:a', state: 'accepted'}]) }},
+    reminderService: {subscribe() {}, read(cb) { cb(true, [{id: 'al1', owner: 'todo:a', state: 'accepted'}]) }},
     openGlassIme() {}, consumeGlassIme() {}, initInterconnect() {}, subscribeSyncState: () => () => {},
     vibrateShort() {}, showToast() {}, triggerGC() {}, trackScroll() {}, touchScroll() {}, hideScroll() {}, restoreScroll() {}, cancelScrollRestore() {}}
   vm.createContext(ctx); vm.runInContext(code, ctx)

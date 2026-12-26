@@ -18,7 +18,8 @@ function service() {
 export const reminderService = {
   probe() { const s = service(); return s ? s.probe() : {available: false, reason: "提醒服务未初始化，仅可保存事项"} },
   read(cb) { const s = service(); return s ? s.read(cb) : cb(false, []) },
-  submit(owner, title, config, cb) { const s = service(); return s ? s.submit(owner, title, config, cb) : cb({ok: false, reason: "提醒服务未初始化"}) },
+  subscribe(fn) { const s = service(); return s ? s.subscribe(fn) : null },
+  submit(owner, title, config, cb, canPresent) { const s = service(); return s ? s.submit(owner, title, config, cb, canPresent) : cb({ok: false, reason: "提醒服务未初始化"}) },
   confirmRemoved(id, cb) { const s = service(); return s ? s.confirmRemoved(id, cb) : cb(false) },
   stopWaiting() { const s = service(); return !!(s && s.stopWaiting()) },
   canStopWaiting() { const s = service(); return !!(s && s.canStopWaiting()) },

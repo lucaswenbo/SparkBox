@@ -1350,8 +1350,8 @@ function applyIncomingPayload(kind, title, data, done) {
         }
       }
       if (!added && !rep) return {reason: base.length >= 40 && raw.length > 0 ? "待办已达上限(40)" : "待办内容为空"}
-      return {list: base, added}
-    }, (ok, list, result) => done(ok, ok ? `已同步 ${result.added} 项待办` : result.reason || "待办写入失败"))
+      return {list: base, added, replaced: rep}
+    }, (ok, list, result) => done(ok, ok ? `已同步 ${result.added} 项待办` + (result.replaced ? "，旧系统闹钟未取消，请核对" : "") : result.reason || "待办写入失败"))
     return
   }
   if (kind === "fx") {

@@ -33,6 +33,10 @@ export function reminderSummary(r) {
   const rep = REPEAT_OPTIONS.filter((x) => x.id === r.repeat)[0].label
   return (r.repeat === "once" ? r.date : rep + (r.repeat === "weekly" ? " " + WEEK_OPTIONS[r.weekday] : "")) + " " + clockText(r.hour, r.minute) + (r.lead ? " · 提前" + r.lead + "分钟" : "")
 }
+export function alarmMessage(r, title) {
+  const name = r && typeof r.shortName === "string" && r.shortName.trim()
+  return Array.from(name || String(title || "事项提醒")).slice(0, 10).join("")
+}
 export function planAlarm(r, title, now) {
   const error = validateReminder(r)
   if (error) return {ok: false, reason: error}
@@ -40,12 +44,16 @@ export function planAlarm(r, title, now) {
   const shifted = eventMinute - r.lead
   const shiftDay = shifted < 0 ? -1 : 0
   const alarmMinute = (shifted + 1440) % 1440
-  const payload = {hour: Math.floor(alarmMinute / 60), minute: alarmMinute % 60, message: Array.from(String(title || "事项提醒")).slice(0, 10).join(""), vibrate: true}
+  const payload = {hour: Math.floor(alarmMinute / 60), minute: alarmMinute % 60, message: alarmMessage(r, title), vibrate: true}
   let at = 0
   if (r.repeat === "once") {
     const d = parseLocalDate(r.date)
     d.setHours(r.hour, r.minute, 0, 0)
+    // Date silently normalizes missing wall times during a spring-forward gap.
+    if (localDate(d) !== r.date || d.getHours() !== r.hour || d.getMinutes() !== r.minute) return {ok: false, reason: "该本地时间不存在，请避开时区切换时段"}
     at = d.getTime() - r.lead * 60000
+    const target = new Date(at)
+    if (target.getHours() !== payload.hour || target.getMinutes() !== payload.minute) return {ok: false, reason: "提前量跨越时区切换，请调整时间"}
     if (at <= now) return {ok: false, reason: "提醒时间已过，请调整日期、时刻或提前量"}
     const next = new Date(now)
     next.setHours(payload.hour, payload.minute, 0, 0)
@@ -56,7 +64,7 @@ export function planAlarm(r, title, now) {
     const eventDays = r.repeat === "daily" ? [0, 1, 2, 3, 4, 5, 6] : r.repeat === "weekdays" ? [0, 1, 2, 3, 4] : [r.weekday]
     payload.days = eventDays.map((x) => (x + shiftDay + 7) % 7).sort((a, b) => a - b)
   }
-  return {ok: true, payload, at, summary: reminderSummary(r), alarmTime: clockText(payload.hour, payload.minute)}
+  return {ok: true, payload, at, offset: new Date(now).getTimezoneOffset(), summary: reminderSummary(r), alarmTime: clockText(payload.hour, payload.minute)}
 }
 export const activeAlarm = (r) => r && (r.state === "pending" || r.state === "accepted")
-export const alarmStateText = (r) => r.timeUnverified ? "系统确认时间待核对 · 请检查闹钟" : r.state === "accepted" ? "系统已接受 · 请核对闹钟" : r.state === "pending" ? "结果不明 · 请核对系统闹钟" : r.state === "cleared" ? "已由你确认移除／响铃结束" : "未创建"
+export const alarmStateText = (r) => r.timeUnverified ? "系统确认时间待核对 · 请检查闹钟" : r.state === "accepted" ? "系统已接受 · 请核对闹钟" : r.state === "pending" ? "结果不明 · 请核对系统闹钟" : r.state === "cleared" ? "已由你核对系统并确认清理" : "未创建"
