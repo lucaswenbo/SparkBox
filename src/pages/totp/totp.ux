@@ -144,7 +144,7 @@ export default {
     newTotpSecret: ""
   },
   onInit() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     this._otpCache = {}
     this._otpStep = -1
     this._unsubSync = subscribeSyncState((st) => {
@@ -154,7 +154,7 @@ export default {
     })
   },
   onShow() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     this.loadAccounts()
     this.startTimer()
     consumeGlassIme("totp", (txt) => {

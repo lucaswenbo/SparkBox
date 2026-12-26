@@ -4,6 +4,10 @@
   <stack class="page-stack">
     <scroll id="mainScroll" class="scroll-body" scroll-y="true" bounces="true" onscroll="onPageScroll" ontouchstart="onPageTouch">
       <div class="content-wrap">
+        <div class="card">
+          <div class="btn-primary" onclick="openAgenda"><text class="btn-text">离线日程与待办提醒</text></div>
+          <text class="text-xs mt-6">添加时可选择提醒时间，点击事项勾选，点编辑修改。勾选、删除、同步不会取消系统闹钟，须在设备系统闹钟中手动移除。</text>
+        </div>
         <div class="card hero-card">
           <div class="row-between">
             <text class="text-sm">待办进度</text>
@@ -26,13 +30,17 @@
           class="card-row todo-row {{item.done ? 'todo-done' : ''}}"
           for="{{item in visibleItems}}"
           tid="id"
-          onclick="toggleTodo(item)"
           onlongpress="deleteTodo(item)"
         >
-          <div class="chk-box {{item.done ? 'chk-on' : ''}}">
+          <div class="chk-box {{item.done ? 'chk-on' : ''}}" onclick="toggleTodo(item)">
             <text class="chk-mark">{{ item.done ? "OK" : "" }}</text>
           </div>
-          <text class="text-md flex-1 {{item.done ? 'todo-txt-done' : ''}}">{{ item.text }}</text>
+          <div class="col flex-1" onclick="toggleTodo(item)">
+            <text class="text-md {{item.done ? 'todo-txt-done' : ''}}">{{ item.text }}</text>
+            <text if="{{item.reminder}}" class="text-xs mt-6">{{ item.timeLabel }}</text>
+            <text if="{{item.reminder}}" class="text-xs text-amber mt-4">{{ item.alarmLabel }}</text>
+          </div>
+          <div class="btn-sm ml-6" onclick="editTodo(item)"><text class="btn-sm-text">编辑</text></div>
         </div>
 
         <div if="{{visibleItems.length === 0}}" class="card col-center empty-box">
@@ -42,7 +50,7 @@
 
         <text class="section-label">快捷添加常见事项</text>
         <div class="btn-primary mb-8" onclick="openTodoIme">
-          <text class="btn-text">+ 输入自定义待办</text>
+          <text class="btn-text">+ 添加待办与提醒</text>
         </div>
         <div class="row-wrap">
           <div class="chip" for="{{p in presets}}" onclick="quickAdd(p)">
@@ -67,7 +75,9 @@
 
 <script>
 import router from "@system.router"
-import {getJson, setJson} from "../../common/utils/storage"
+import {bindAgendaStore, loadAgenda, mutateAgenda} from "../../common/utils/agenda-store"
+import {reminderSummary, activeAlarm, alarmStateText} from "../../common/engines/reminders"
+import {bindReminderService, reminderService} from "../../common/utils/reminder-service"
 import {openGlassIme, consumeGlassIme} from "../../common/utils/ime"
 import {initInterconnect, subscribeSyncState} from "../../common/utils/interconnect"
 import {vibrateShort, showToast, triggerGC} from "../../common/utils/hardware"
@@ -79,23 +89,32 @@ export default {
     items: [],
     visibleItems: [],
     doneCount: 0,
+    alarmRecords: [],
+    alarmLogError: false,
+    saving: false,
     presets: ["带钥匙与门禁", "带充电线", "取快递", "买牛奶鸡蛋", "倒垃圾", "回复重要消息"]
   },
   onInit() {
-    initInterconnect(true)
+    bindAgendaStore(this)
+    bindReminderService(this)
+    initInterconnect(true, this)
     this._unsub = subscribeSyncState((st) => {
       if (st && st.phase === "success") this.loadTodos()
     })
   },
   onShow() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     this.loadTodos()
+    if (!this._unsubscribeAlarm) this._unsubscribeAlarm = reminderService.subscribe(() => this.loadReminderRecords())
+    this.loadReminderRecords()
     consumeGlassIme("todo", (txt) => {
       this.quickAdd(txt.slice(0, 48))
     })
     restoreScroll(this, "mainScroll", "m")
   },
   onHide() {
+    if (this._unsubscribeAlarm) this._unsubscribeAlarm()
+    this._unsubscribeAlarm = null
     hideScroll(this)
   },
   onPageScroll(e) {
@@ -104,11 +123,19 @@ export default {
   onPageTouch() {
     touchScroll(this)
   },
+  openAgenda() {
+    router.push({uri: "/pages/agenda", params: {kind: "todo"}})
+  },
+  editTodo(item) {
+    router.push({uri: "/pages/agenda", params: {kind: "todo", editId: item.id}})
+  },
   openTodoIme() {
     vibrateShort()
-    openGlassIme({target: "todo", placeholder: "输入待办事项...", sendLabel: "添加"})
+    openGlassIme({target: "todo", placeholder: "输入待办事项...", sendLabel: "选时间"})
   },
   onDestroy() {
+    if (this._unsubscribeAlarm) this._unsubscribeAlarm()
+    this._destroyed = true
     cancelScrollRestore(this)
     if (this._unsub) {
       this._unsub()
@@ -117,8 +144,18 @@ export default {
     triggerGC()
   },
   loadTodos() {
-    getJson("todos", [], (arr) => {
-      this.items = Array.isArray(arr) ? arr : []
+    loadAgenda("todo", (ok, arr) => {
+      if (!ok) return showToast("待办读取失败，请重试")
+      this.items = arr
+      this.refreshView()
+    })
+  },
+  loadReminderRecords() {
+    const request = this._recordRequest = (this._recordRequest || 0) + 1
+    reminderService.read((ok, records) => {
+      if (this._destroyed || request !== this._recordRequest) return
+      this.alarmLogError = !ok
+      this.alarmRecords = records
       this.refreshView()
     })
   },
@@ -129,7 +166,9 @@ export default {
       const it = this.items[i]
       if (it.done) dn++
       if (this.filter === "all" || (this.filter === "done" && it.done) || (this.filter === "open" && !it.done)) {
-        vis.push(it)
+        const record = this.alarmRecords.filter((r) => r.owner === "todo:" + it.id && activeAlarm(r))[0]
+        const alarmLabel = this.alarmLogError ? "提醒记录读取失败，请核对系统闹钟" : record ? alarmStateText(record) + "；修改须核对旧闹钟" : "未提交系统提醒"
+        vis.push(Object.assign({}, it, {timeLabel: reminderSummary(it.reminder), alarmLabel}))
       }
     }
     this.doneCount = dn
@@ -140,15 +179,23 @@ export default {
     this.filter = f
     this.refreshView()
   },
-  saveTodos(next) {
-    this.items = next.slice(0, 40)
-    setJson("todos", this.items)
-    this.refreshView()
+  changeTodos(reducer, message) {
+    if (this.saving) return
+    this.saving = true
+    mutateAgenda("todo", reducer, (saved, list, result) => {
+      this.saving = false
+      if (!saved) return showToast(result.reason || "待办保存失败，列表未改变")
+      this.items = list; this.refreshView()
+      if (message) showToast(message)
+    })
   },
   toggleTodo(item) {
     vibrateShort()
-    const next = this.items.map((x) => (x.id === item.id ? Object.assign({}, x, {done: !x.done}) : x))
-    this.saveTodos(next)
+    const desired = !item.done
+    this.changeTodos((list) => {
+      if (!list.some((x) => x.id === item.id)) return {reason: "事项已被删除，请刷新列表"}
+      return {list: list.map((x) => x.id === item.id ? Object.assign({}, x, {done: desired}) : x)}
+    }, item.reminder ? "完成状态已保存；系统闹钟须手动核对" : "完成状态已保存")
   },
   quickAdd(txt) {
     vibrateShort()
@@ -156,9 +203,9 @@ export default {
       showToast("清单已满 40 项，请先长按或清理已完成")
       return
     }
-    const next = [{id: "td_" + Date.now(), text: txt, done: false}].concat(this.items)
-    this.saveTodos(next)
-    showToast("已添加: " + txt)
+    const text = String(txt || "").trim().slice(0, 48)
+    if (!text) return
+    router.push({uri: "/pages/agenda", params: {kind: "todo", createNew: "1", initialText: text}})
   },
   deleteTodo(item) {
     vibrateShort()
@@ -171,15 +218,12 @@ export default {
       return
     }
     this._delId = ""
-    const next = this.items.filter((x) => x.id !== item.id)
-    this.saveTodos(next)
-    showToast("已删除该事项")
+    this.changeTodos((list) => ({list: list.filter((x) => x.id !== item.id)}), "已删除事项；系统闹钟未取消，请手动核对")
   },
   clearDone() {
     vibrateShort()
-    const next = this.items.filter((x) => !x.done)
-    this.saveTodos(next)
-    showToast("已清除已完成项")
+    const ids = this.items.filter((x) => x.done).map((x) => x.id)
+    this.changeTodos((list) => ({list: list.filter((x) => !x.done || ids.indexOf(x.id) < 0)}), "已清理本地事项；系统闹钟须手动移除")
   },
   openSync() {
     vibrateShort()

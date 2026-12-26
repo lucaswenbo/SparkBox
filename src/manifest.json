@@ -1,8 +1,8 @@
 {
   "package": "com.lrc.sparkbox",
   "name": "SparkBox",
-  "versionName": "1.0.69",
-  "versionCode": 169,
+  "versionName": "1.0.73",
+  "versionCode": 173,
   "minPlatformVersion": 1000,
   "icon": "/common/logo.png",
   "deviceTypeList": [
@@ -55,6 +55,9 @@
     },
     {
       "name": "system.configuration"
+    },
+    {
+      "name": "system.alarm"
     }
   ],
   "config": {
@@ -455,6 +458,10 @@
       "pages/map-menu": {
         "component": "map-menu",
         "path": "/pages/map-menu"
+      },
+      "pages/agenda": {
+        "component": "agenda",
+        "path": "/pages/agenda"
       }
     }
   },

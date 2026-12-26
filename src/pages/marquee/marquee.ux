@@ -243,7 +243,7 @@ export default {
     this._visStart = -1
     this._visEnd = -1
     this._lastCustomTs = 0
-    initInterconnect(true)
+    initInterconnect(true, this)
     this.syncMetrics(getDeviceProfile())
     initDeviceProfile((prof) => {
       this.syncMetrics(prof)
@@ -254,7 +254,7 @@ export default {
     this.loadCustomBanner(true)
   },
   onShow() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     this.loadCustomBanner(false)
     consumeGlassIme("marquee", (txt) => {
       this.setMarqueePreset(txt.slice(0, 80))

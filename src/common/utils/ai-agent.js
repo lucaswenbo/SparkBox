@@ -1,3 +1,4 @@
+import {mutateAgenda} from "./agenda-store"
 import {getJson, setJson, loadSettings, saveSettings} from "./storage"
 import {getBatteryInfo, vibrateShort, vibrateLong} from "./hw-core"
 
@@ -154,34 +155,43 @@ function runOne(act, done) {
     })
   }
 
-  const km = {add_todo:["todos",40],done_todo:["todos",40],del_todo:["todos",40],add_note:["notes",30],log_mood:["mood_records",60],log_caffeine:["caffeine_log",40],checkin_habit:["habits",16],add_habit:["habits",16],add_target:["targets",20],add_passbox:["passbox",30]}
+  if (op === "add_todo" || op === "done_todo" || op === "del_todo") {
+    return mutateAgenda("todo", (raw) => {
+      let l = raw.slice(), msg = "", rc = "ok", rsn = "ok", note = ""
+      if (op === "add_todo") {
+        const t = str(act.text || act.title, 48)
+        if (!t) return {reason: "待办内容为空"}
+        if (l.length >= 40 && !l.some((x) => x && !x.done && x.text === t)) return {reason: "待办已达上限"}
+        if (!l.some((x) => x && !x.done && x.text === t)) l.unshift({id: "td_" + now + "_" + rnd, text: t, done: false})
+        msg = "添加待办: " + t; note = t.slice(0, 20)
+      } else if (op === "done_todo" || op === "del_todo") {
+        const q = str(act.text, 48).toLowerCase()
+        if (!q) return {reason: "待办内容为空"}
+        let hit = "", nl = []
+        for (let i = 0; i < l.length; i++) {
+          const x = l[i]
+          if (!hit && x && String(x.text || "").toLowerCase().indexOf(q) >= 0) {
+            if (op === "done_todo" && !x.done) { hit = x.text; nl.push(Object.assign({}, x, {done: true})); continue }
+            if (op === "del_todo") { hit = x.text; continue }
+          }
+          nl.push(x)
+        }
+        l = nl; msg = hit ? (op === "done_todo" ? "完成待办: " : "删除待办: ") + hit + "（系统闹钟未取消，请核对）" : "未找到待办: " + q
+        if (!hit) { rc = "fail"; rsn = "not_found" }
+        note = (hit || q).slice(0, 20)
+      }
+      return {list: l, msg, rc, rsn, note}
+    }, (saved, list, r) => saved ? done(r.msg, null, r.rc, r.rsn, r.note) : done(r.reason || "待办保存失败", null, "fail", "storage"))
+  }
+
+  const km = {add_note:["notes",30],log_mood:["mood_records",60],log_caffeine:["caffeine_log",40],checkin_habit:["habits",16],add_habit:["habits",16],add_target:["targets",20],add_passbox:["passbox",30]}
   if (!km[op]) return skD("unsupported")
   const [key, maxLen] = km[op], defVal = key === "habits" ? [{id: "h1", name: "早起喝温水", streak: 0, total: 0, lastDate: ""}] : []
 
   getJson(key, defVal, function (raw) {
     let l = Array.isArray(raw) ? raw.slice() : defVal.slice(), msg = "", rc = "ok", rsn = "ok", note = ""
 
-    if (op === "add_todo") {
-      const t = str(act.text || act.title, 48)
-      if (!t) return skD()
-      if (!l.some((x) => x && !x.done && x.text === t)) l.unshift({id: "td_" + now + "_" + rnd, text: t, done: false})
-      msg = "添加待办: " + t; note = t.slice(0, 20)
-    } else if (op === "done_todo" || op === "del_todo") {
-      const q = str(act.text, 48).toLowerCase()
-      if (!q) return skD()
-      let hit = "", nl = []
-      for (let i = 0; i < l.length; i++) {
-        const x = l[i]
-        if (!hit && x && String(x.text || "").toLowerCase().indexOf(q) >= 0) {
-          if (op === "done_todo" && !x.done) { hit = x.text; nl.push(Object.assign({}, x, {done: true})); continue }
-          if (op === "del_todo") { hit = x.text; continue }
-        }
-        nl.push(x)
-      }
-      l = nl; msg = hit ? (op === "done_todo" ? "完成待办: " : "删除待办: ") + hit : "未找到待办: " + q
-      if (!hit) { rc = "fail"; rsn = "not_found" }
-      note = (hit || q).slice(0, 20)
-    } else if (op === "add_note") {
+    if (op === "add_note") {
       const c = str(act.content || act.text, 320), t = str(act.title || c.slice(0, 12), 24, "AI 笔记")
       l.unshift({id: "n_" + now + "_" + rnd, title: t, content: c || t, updatedAt: now})
       msg = "保存笔记: " + t; note = t.slice(0, 18)

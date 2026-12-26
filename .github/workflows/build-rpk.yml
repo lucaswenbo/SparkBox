@@ -1,0 +1,39 @@
+name: Build SparkBox RPK
+on:
+  push:
+    branches: [main, 'feat/**', 'codex/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Prepare Vela toolkit cache
+        run: mkdir -p ~/.vela/vvd
+      - name: Test source
+        run: npm test
+      - name: Build installable debug-signed RPK with QuickJS bytecode
+        run: npm run build
+      - name: Verify RPK and run compiled compatibility checks
+        run: |
+          python3 scripts/verify-rpk.py
+          npm test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SparkBox-1.0.73-RPK
+          path: |
+            dist/*.1.0.73.rpk
+            dist/SHA256SUMS.txt
+            docs/offline-reminders.md
+            docs/vela-alarm-research.md
+          if-no-files-found: error
+          retention-days: 30

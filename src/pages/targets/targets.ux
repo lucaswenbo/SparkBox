@@ -86,7 +86,7 @@ export default {
     })
   },
   onShow() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     this.loadTargets()
   },
   onDestroy() {

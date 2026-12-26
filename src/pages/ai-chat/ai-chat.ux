@@ -80,6 +80,7 @@ import {
   initAiInterconnect, probeAiConnection, requestAiConfigSync,
   sendAiChatRequest, cancelAiSend, setAiAwake, subscribeAiEvents
 } from "../../common/utils/interconnect-ai"
+import {bindAgendaStore} from "../../common/utils/agenda-store"
 import {vibrateShort, showToast, triggerGC} from "../../common/utils/hw-core"
 
 let _mSeq = 1
@@ -111,6 +112,7 @@ export default {
     pendingReqId: "", activeSkillCount: 0, activeSkillLabel: "Skills"
   },
   onInit() {
+    bindAgendaStore(this)
     this._cfg = null; this._ss = {activeId: "", activeIds: [], items: []}
     this._tl = []; this._tid = null; this._jt = null
     this._sr = 0; this._pi = ""; this._ig = null

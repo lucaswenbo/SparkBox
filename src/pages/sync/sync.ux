@@ -78,7 +78,7 @@ export default {
   },
   onInit() {
     registerEbookHandler(handleEbookMessage)
-    initInterconnect(true)
+    initInterconnect(true, this)
     this._unsub = subscribeSyncState((snapshot) => {
       this.st = snapshot
       this.updateBadge(snapshot.phase)
@@ -105,7 +105,7 @@ export default {
     })
   },
   onShow() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     hydrateLiveSync()
     this.replayPending()
     if (!this.st.connected && this.st.phase !== "syncing") {
@@ -146,7 +146,7 @@ export default {
   },
   sendPing() {
     vibrateShort()
-    initInterconnect(true)
+    initInterconnect(true, this)
     sendHandshakePing((ok) => {
       showToast(ok ? "已发送握手包，连接正常" : "发送失败，请检查 AstroBox 连接")
     })

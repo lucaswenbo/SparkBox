@@ -203,13 +203,13 @@ export default {
     placePresets: ["菜鸟驿站", "丰巢柜", "兔喜超市", "妈妈驿站", "顺丰柜", "京东快递"]
   },
   onInit() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     this._unsub = subscribeSyncState((st) => {
       if (st && st.phase === "success") this.loadItems()
     })
   },
   onShow() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     this.loadItems()
     consumeGlassIme(
       "passbox_code",
