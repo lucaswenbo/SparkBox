@@ -3,6 +3,7 @@ import brightness from "@system.brightness"
 import interconnect from "@system.interconnect"
 import router from "@system.router"
 import {getDeviceProfile, initDeviceProfile} from "./device"
+import {bindAgendaStore, mutateAgenda, replaceAgenda} from "./agenda-store"
 import {getJson, setJson} from "./storage"
 import {saveAlbumPhotoFromBase64} from "./album-store"
 import {loadMapMeta, saveMapMeta, saveMapTileFromBase64, saveMapPackMeta, saveMapPin, saveMapTrack} from "./map-sync-store"
@@ -417,7 +418,8 @@ function bindCallbacks() {
   }
 }
 
-export function initInterconnect(forceRebind) {
+export function initInterconnect(forceRebind, vm) {
+  bindAgendaStore(vm)
   initDeviceProfile()
   hydrateLinkMeta()
   if (initialized && conn && !forceRebind) return
@@ -1335,7 +1337,7 @@ function applyIncomingPayload(kind, title, data, done) {
     return
   }
   if (kind === "todo") {
-    getJson("todos", [], (list) => {
+    mutateAgenda("todo", (list) => {
       const rep = data && typeof data === "object" && data.mode === "replace"
       const raw = Array.isArray(data) ? data : data && Array.isArray(data.items) ? data.items : []
       const base = rep ? [] : Array.isArray(list) ? list.slice() : []
@@ -1347,9 +1349,9 @@ function applyIncomingPayload(kind, title, data, done) {
           added++
         }
       }
-      if (!added && !rep) return done(false, base.length >= 40 && raw.length > 0 ? "待办已达上限(40)" : "待办内容为空")
-      setJson("todos", base.slice(0, 40), (ok) => done(!!ok, ok ? `已同步 ${added} 项待办` : "待办写入失败"))
-    })
+      if (!added && !rep) return {reason: base.length >= 40 && raw.length > 0 ? "待办已达上限(40)" : "待办内容为空"}
+      return {list: base, added}
+    }, (ok, list, result) => done(ok, ok ? `已同步 ${result.added} 项待办` : result.reason || "待办写入失败"))
     return
   }
   if (kind === "fx") {
@@ -1397,7 +1399,8 @@ function applyIncomingPayload(kind, title, data, done) {
     let left = list.length
     let okCnt = 0
     for (let i = 0; i < list.length; i++) {
-      setJson(list[i], payload[list[i]], (ok) => {
+      const writeRestored = list[i] === "todos" ? (cb) => replaceAgenda("todo", payload[list[i]], cb) : (cb) => setJson(list[i], payload[list[i]], cb)
+      writeRestored((ok) => {
         if (ok) okCnt++
         if (--left <= 0) done(okCnt > 0, okCnt > 0 ? `已还原 ${okCnt} 项核心数据` : "还原写入失败")
       })

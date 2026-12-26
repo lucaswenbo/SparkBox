@@ -102,7 +102,7 @@ export default {
     selCourse: "高等数学"
   },
   onInit() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     this._ttData = Object.assign({}, EMPTY_TIMETABLE)
     this.ttDay = new Date().getDay()
     this.updateDayLabel()
@@ -114,7 +114,7 @@ export default {
     this.loadTimetable()
   },
   onShow() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     this.loadTimetable()
   },
   onDestroy() {

@@ -1,4 +1,6 @@
 <script>
+import {initAgendaStore} from "./common/utils/agenda-store"
+import {initReminderService} from "./common/utils/reminder-service"
 import {initDeviceProfile} from "./common/utils/device"
 import {initInterconnect, registerEbookHandler, subscribeSyncState, cancelAwakeTimer} from "./common/utils/interconnect"
 import {handleEbookMessage} from "./common/utils/ebook-sync"
@@ -34,6 +36,8 @@ export default {
         global.__sbAppDef = this
       } catch (e) {}
     }
+    initAgendaStore(this)
+    initReminderService(this)
     bindAppCache(this)
     readPolicyAck(null, this)
     touchDailyFirstOpen(this)

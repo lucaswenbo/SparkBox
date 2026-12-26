@@ -53,7 +53,7 @@ export default {
     remoteAckOk: true
   },
   onInit() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     const curSt = getSyncState()
     this._lastAckRef = curSt && curSt.lastRemoteAck ? curSt.lastRemoteAck : null
     this._unsubSync = subscribeSyncState((st) => {

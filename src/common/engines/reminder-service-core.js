@@ -1,27 +1,58 @@
 import {planAlarm, activeAlarm} from "./reminders.js"
-
 export const ALARM_LOG_KEY = "sb_v1_agenda_alarm_log"
-// Strict storage reads: never replace a journal after an I/O error or corrupt JSON.
+const number = (x) => Number.isFinite(x) && x >= 0
+export function validAlarmRecord(r) {
+  if (!r || typeof r.id !== "string" || !r.id || typeof r.owner !== "string" || !r.owner || ["pending", "accepted", "rejected", "cleared"].indexOf(r.state) < 0) return false
+  if (typeof r.title !== "string" || !r.title || typeof r.summary !== "string" || !r.summary || !number(r.submittedAt) || !number(r.at)) return false
+  const p = r.payload
+  if (!p || !Number.isInteger(p.hour) || p.hour < 0 || p.hour > 23 || !Number.isInteger(p.minute) || p.minute < 0 || p.minute > 59 || p.vibrate !== true || typeof p.message !== "string" || !p.message || Array.from(p.message).length > 10) return false
+  if (p.days !== undefined && (!Array.isArray(p.days) || !p.days.length || p.days.length > 7 || p.days.some((d, i) => !Number.isInteger(d) || d < 0 || d > 6 || p.days.indexOf(d) !== i))) return false
+  return p.days === undefined ? r.at > 0 : r.at === 0
+}
+function recoveryEntries(list) {
+  if (!Array.isArray(list)) return []
+  return list.slice(0, 80).map((r, i) => ({
+    id: "recovery_" + i, owner: "", state: "pending", recoveryOnly: true,
+    title: r && typeof r.title === "string" ? r.title.slice(0, 80) : "损坏的提醒记录 " + (i + 1),
+    summary: r && typeof r.summary === "string" ? r.summary.slice(0, 120) : "原始记录已保留，请在系统闹钟中逐项核对",
+    payload: {message: r && r.payload && typeof r.payload.message === "string" ? r.payload.message.slice(0, 20) : "未知，请核对所有相关闹钟"}
+  }))
+}
+// One app-owned service serializes journal changes even after stopping a native wait.
 export function createReminderService(env) {
-  let busy = false, seq = 0
+  let seq = 0, starting = false, waiting = null, journalBusy = false
+  const jobs = [], attempts = {}
   function read(cb) {
     let called = false
     const done = (ok, list) => { if (!called) { called = true; cb(ok, list || []) } }
     try {
       env.storage.get({key: ALARM_LOG_KEY, default: "[]", success(raw) {
-        try {
-          const list = JSON.parse(raw || "[]")
-          if (!Array.isArray(list) || list.some((r) => !r || typeof r.id !== "string" || typeof r.owner !== "string" || ["pending", "accepted", "rejected", "cleared"].indexOf(r.state) < 0)) return done(false)
-          done(true, list)
-        } catch (e) { done(false) }
+        let list
+        try { list = JSON.parse(raw || "[]") } catch (e) { return done(false) }
+        if (!Array.isArray(list) || list.some((r, i) => !validAlarmRecord(r) || list.slice(0, i).some((x) => x.id === r.id))) return done(false, recoveryEntries(list))
+        done(true, list)
       }, fail() { done(false) }})
     } catch (e) { done(false) }
   }
-  function write(list, cb) {
-    let called = false
-    const done = (ok) => { if (!called) { called = true; cb(ok) } }
-    try { env.storage.set({key: ALARM_LOG_KEY, value: JSON.stringify(list), success() { done(true) }, fail() { done(false) }}) }
-    catch (e) { done(false) }
+  function change(reducer, cb) { jobs.push({reducer, cb}); drain() }
+  function drain() {
+    if (journalBusy || !jobs.length) return
+    journalBusy = true
+    const job = jobs.shift()
+    let ended = false
+    const finish = (ok, result) => {
+      if (ended) return
+      ended = true; journalBusy = false
+      try { job.cb(ok, result || {}) } finally { drain() }
+    }
+    read((ok, list) => {
+      if (!ok) return finish(false, {reason: "提醒记录读取失败或损坏，未覆盖原数据"})
+      let result
+      try { result = job.reducer(list) } catch (e) { return finish(false, {reason: "提醒记录修改失败"}) }
+      if (!result.list) return finish(false, result)
+      try { env.storage.set({key: ALARM_LOG_KEY, value: JSON.stringify(result.list), success() { finish(true, result) }, fail() { finish(false, {reason: "提醒记录保存失败"}) }}) }
+      catch (e) { finish(false, {reason: "提醒记录保存失败"}) }
+    })
   }
   function probe() {
     try {
@@ -33,61 +64,75 @@ export function createReminderService(env) {
     } catch (e) { return {available: false, reason: "当前固件不支持系统闹钟；仅保存事项，不会后台提醒"} }
   }
   function submit(owner, title, config, cb) {
-    if (busy) return cb({ok: false, reason: "正在处理系统确认，请勿重复操作"})
+    if (starting || waiting) return cb({ok: false, reason: "正在处理系统确认，请勿重复操作"})
     if (typeof owner !== "string" || !owner) return cb({ok: false, reason: "事项标识无效"})
     const plan = planAlarm(config, title, env.now())
     if (!plan.ok) return cb(plan)
     const capability = probe()
     if (!capability.available) return cb({ok: false, reason: capability.reason})
-    busy = true
-    const finish = (result) => { busy = false; cb(result) }
-    read((ok, list) => {
-      if (!ok) return finish({ok: false, reason: "提醒记录读取失败，未调用系统闹钟"})
-      if (list.some((r) => r.owner === owner && activeAlarm(r))) return finish({ok: false, reason: "已有系统闹钟或结果不明的提交；请先在系统中移除，并在提醒记录中确认"})
-      const keep = list.filter(activeAlarm)
-      if (keep.length >= 40) return finish({ok: false, reason: "待核对提醒记录已满 40 条，请先核对系统闹钟"})
-      const record = {id: "al_" + env.now() + "_" + (++seq), owner, title: String(title).slice(0, 48), state: "pending", submittedAt: env.now(), at: plan.at, summary: plan.summary, payload: plan.payload}
-      const next = keep.concat(list.filter((r) => !activeAlarm(r)).slice(-10), [record])
-      // Persist intent BEFORE invoking a non-cancellable external side effect.
-      write(next, (saved) => {
-        if (!saved) return finish({ok: false, reason: "提醒记录保存失败，未调用系统闹钟"})
-        // The storage operation/dialog may have crossed a minute boundary.
-        const fresh = planAlarm(config, title, env.now())
-        let settled = false
-        function settle(state, reason) {
-          if (settled) return
-          settled = true
-          record.state = state
-          write(next, (stored) => finish({ok: state === "accepted" && stored, reason: stored ? reason : "系统结果记录失败，状态不明；请检查系统闹钟，勿重复提交"}))
-        }
-        if (!fresh.ok) return settle("rejected", fresh.reason)
-        try {
-          env.loadAlarm().setAlarm(Object.assign({}, plan.payload, {
-            success() { settle("accepted", "系统已接受闹钟，请核对名称、时刻和振动；退出应用后由系统执行") },
-            fail(data, code) {
-              const n = Number(code || (data && data.code))
-              settle(n === 201 || n === 202 ? "rejected" : "pending", n === 201 ? "你拒绝了系统确认，未创建提醒" : n === 202 ? "系统拒绝闹钟参数，未创建提醒" : "系统创建结果不明（" + (n || "未知错误") + "），请核对系统闹钟，勿重复提交")
-            }
-          }))
-        } catch (e) {
-          // A throwing bridge may already have forwarded the request; leave pending.
-          if (!settled) { settled = true; finish({ok: false, reason: "系统调用中断，结果不明；请核对系统闹钟后再操作"}) }
-        }
-      })
+    starting = true
+    const record = {id: "al_" + env.now() + "_" + (++seq), owner, title: String(title).slice(0, 48), state: "pending", submittedAt: env.now(), at: plan.at, summary: plan.summary, payload: plan.payload}
+    const attempt = {record, settled: false, notified: false, notify(result) { if (!attempt.notified) { attempt.notified = true; cb(result) } }}
+    change((list) => {
+      if (list.some((r) => r.owner === owner && activeAlarm(r))) return {reason: "已有系统闹钟或结果不明的提交；请先在系统中移除，并在提醒记录中确认"}
+      const protectedRecord = (r) => activeAlarm(r) || !!attempts[r.id]
+      const keep = list.filter(protectedRecord)
+      if (keep.length >= 40) return {reason: "待核对提醒记录已满 40 条，请先核对系统闹钟"}
+      return {list: keep.concat(list.filter((r) => !protectedRecord(r)).slice(-10), [record])}
+    }, (saved, result) => {
+      starting = false
+      if (!saved) return attempt.notify({ok: false, reason: result.reason + "，未调用系统闹钟"})
+      attempts[record.id] = attempt
+      const fresh = planAlarm(config, title, env.now())
+      function settle(state, reason, timeUnverified) {
+        if (attempt.settled) return
+        attempt.settled = true
+        if (waiting === attempt) waiting = null
+        change((list) => {
+          const r = list.find((x) => x.id === record.id)
+          if (!r) return {reason: "原提醒凭据丢失，请检查系统闹钟"}
+          const afterConfirmation = r.state === "cleared"
+          r.state = afterConfirmation ? "pending" : state
+          if (timeUnverified || afterConfirmation) r.timeUnverified = true
+          return {list, uncertain: !!timeUnverified || afterConfirmation}
+        }, (stored, changed) => {
+          delete attempts[record.id]
+          attempt.notify({ok: stored && state === "accepted" && !changed.uncertain, reason: stored ? reason : "系统结果记录失败，状态不明；请检查系统闹钟，勿重复提交"})
+        })
+      }
+      if (!fresh.ok) return settle("rejected", fresh.reason)
+      waiting = attempt
+      try {
+        env.loadAlarm().setAlarm(Object.assign({}, plan.payload, {
+          success() {
+            const late = record.at > 0 && env.now() >= record.at
+            settle(late ? "pending" : "accepted", late ? "系统确认已跨过提醒分钟，时间待核对；请检查系统闹钟，勿重复提交" : "系统已接受闹钟，请核对名称、时刻和振动；退出应用后由系统执行", late)
+          },
+          fail(data, code) {
+            const n = Number(code || (data && data.code))
+            settle(n === 201 || n === 202 ? "rejected" : "pending", n === 201 ? "你拒绝了系统确认，未创建提醒" : n === 202 ? "系统拒绝闹钟参数，未创建提醒" : "系统创建结果不明（" + (n || "未知错误") + "），请核对系统闹钟，勿重复提交")
+          }
+        }))
+      } catch (e) {
+        if (!attempt.settled) { attempt.settled = true; if (waiting === attempt) waiting = null; delete attempts[record.id]; attempt.notify({ok: false, reason: "系统调用中断，结果不明；请核对系统闹钟后再操作"}) }
+      }
     })
+  }
+  function stopWaiting() {
+    if (!waiting) return false
+    const attempt = waiting
+    waiting = null
+    attempt.notify({ok: false, reason: "已停止等待，结果仍不明；可继续本地管理，请核对系统闹钟，勿重复提交"})
+    return true
   }
   function confirmRemoved(id, cb) {
-    if (busy) return cb(false)
-    busy = true
-    read((ok, list) => {
-      if (!ok) { busy = false; return cb(false) }
-      const r = list.filter((x) => x.id === id)[0]
-      if (!r) { busy = false; return cb(false) }
-      // This is a user assertion, NOT a native cancel call.
-      r.state = "cleared"
-      r.confirmedAt = env.now()
-      write(list, (saved) => { busy = false; cb(saved) })
-    })
+    if (starting || waiting) return cb(false)
+    change((list) => {
+      const r = list.find((x) => x.id === id)
+      if (!r) return {reason: "记录不存在"}
+      r.state = "cleared"; delete r.timeUnverified; r.confirmedAt = env.now()
+      return {list}
+    }, (saved) => cb(saved))
   }
-  return {probe, read, submit, confirmRemoved, isBusy: () => busy}
+  return {probe, read, submit, stopWaiting, confirmRemoved, isBusy: () => !!(starting || waiting || journalBusy), canStopWaiting: () => !!waiting}
 }

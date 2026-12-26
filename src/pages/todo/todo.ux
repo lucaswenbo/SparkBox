@@ -75,9 +75,9 @@
 
 <script>
 import router from "@system.router"
-import {getJson, setJson} from "../../common/utils/storage"
+import {bindAgendaStore, loadAgenda, mutateAgenda} from "../../common/utils/agenda-store"
 import {reminderSummary, activeAlarm, alarmStateText} from "../../common/engines/reminders"
-import {reminderService} from "../../common/utils/reminder-service"
+import {bindReminderService, reminderService} from "../../common/utils/reminder-service"
 import {openGlassIme, consumeGlassIme} from "../../common/utils/ime"
 import {initInterconnect, subscribeSyncState} from "../../common/utils/interconnect"
 import {vibrateShort, showToast, triggerGC} from "../../common/utils/hardware"
@@ -91,16 +91,19 @@ export default {
     doneCount: 0,
     alarmRecords: [],
     alarmLogError: false,
+    saving: false,
     presets: ["带钥匙与门禁", "带充电线", "取快递", "买牛奶鸡蛋", "倒垃圾", "回复重要消息"]
   },
   onInit() {
-    initInterconnect(true)
+    bindAgendaStore(this)
+    bindReminderService(this)
+    initInterconnect(true, this)
     this._unsub = subscribeSyncState((st) => {
       if (st && st.phase === "success") this.loadTodos()
     })
   },
   onShow() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     this.loadTodos()
     this.loadReminderRecords()
     consumeGlassIme("todo", (txt) => {
@@ -136,8 +139,9 @@ export default {
     triggerGC()
   },
   loadTodos() {
-    getJson("todos", [], (arr) => {
-      this.items = Array.isArray(arr) ? arr : []
+    loadAgenda("todo", (ok, arr) => {
+      if (!ok) return showToast("待办读取失败，请重试")
+      this.items = arr
       this.refreshView()
     })
   },
@@ -168,16 +172,23 @@ export default {
     this.filter = f
     this.refreshView()
   },
-  saveTodos(next) {
-    this.items = next.slice(0, 40)
-    setJson("todos", this.items)
-    this.refreshView()
+  changeTodos(reducer, message) {
+    if (this.saving) return
+    this.saving = true
+    mutateAgenda("todo", reducer, (saved, list, result) => {
+      this.saving = false
+      if (!saved) return showToast(result.reason || "待办保存失败，列表未改变")
+      this.items = list; this.refreshView()
+      if (message) showToast(message)
+    })
   },
   toggleTodo(item) {
     vibrateShort()
-    if (item.reminder) showToast("完成状态不取消系统闹钟，请在系统中核对")
-    const next = this.items.map((x) => (x.id === item.id ? Object.assign({}, x, {done: !x.done}) : x))
-    this.saveTodos(next)
+    const desired = !item.done
+    this.changeTodos((list) => {
+      if (!list.some((x) => x.id === item.id)) return {reason: "事项已被删除，请刷新列表"}
+      return {list: list.map((x) => x.id === item.id ? Object.assign({}, x, {done: desired}) : x)}
+    }, item.reminder ? "完成状态已保存；系统闹钟须手动核对" : "完成状态已保存")
   },
   quickAdd(txt) {
     vibrateShort()
@@ -200,15 +211,12 @@ export default {
       return
     }
     this._delId = ""
-    const next = this.items.filter((x) => x.id !== item.id)
-    this.saveTodos(next)
-    showToast("已删除事项；系统闹钟未取消，请手动核对")
+    this.changeTodos((list) => ({list: list.filter((x) => x.id !== item.id)}), "已删除事项；系统闹钟未取消，请手动核对")
   },
   clearDone() {
     vibrateShort()
-    const next = this.items.filter((x) => !x.done)
-    this.saveTodos(next)
-    showToast("已清理本地事项；系统闹钟须手动移除")
+    const ids = this.items.filter((x) => x.done).map((x) => x.id)
+    this.changeTodos((list) => ({list: list.filter((x) => !x.done || ids.indexOf(x.id) < 0)}), "已清理本地事项；系统闹钟须手动移除")
   },
   openSync() {
     vibrateShort()

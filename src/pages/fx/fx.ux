@@ -116,14 +116,14 @@ export default {
   },
   onInit() {
     this._rates = Object.assign({}, DEFAULT_RATES_CNY)
-    initInterconnect(true)
+    initInterconnect(true, this)
     this._unsub = subscribeSyncState((st) => {
       if (st && st.phase === "success") this.loadRates()
     })
     this.recalc()
   },
   onShow() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     this.loadRates()
     restoreScroll(this, "mainScroll", "m")
   },

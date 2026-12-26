@@ -67,7 +67,7 @@ export default {
     habitPresets: ["背单词", "早睡不熬夜", "冥想10分钟", "写日记", "练字", "吃水果", "拉伸", "戒奶茶"]
   },
   onInit() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     this._unsubSync = subscribeSyncState((st) => {
       if (st && st.phase === "success") {
         this.loadHabits()
@@ -77,7 +77,7 @@ export default {
     this.loadHabits()
   },
   onShow() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     this.updateDateKeys()
     this.loadHabits()
     consumeGlassIme("habits", (txt) => {

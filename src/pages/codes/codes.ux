@@ -138,7 +138,7 @@ export default {
     touchScroll(this)
   },
   onShow() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     this.loadCodes()
     consumeGlassIme("codes", (txt) => {
       const maxLen = this.newFmt === "barcode" ? 20 : 120

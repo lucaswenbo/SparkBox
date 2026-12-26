@@ -59,4 +59,4 @@ export function planAlarm(r, title, now) {
   return {ok: true, payload, at, summary: reminderSummary(r), alarmTime: clockText(payload.hour, payload.minute)}
 }
 export const activeAlarm = (r) => r && (r.state === "pending" || r.state === "accepted")
-export const alarmStateText = (r) => r.state === "accepted" ? "系统已接受 · 请核对闹钟" : r.state === "pending" ? "结果不明 · 请核对系统闹钟" : r.state === "cleared" ? "已由你确认移除／响铃结束" : "未创建"
+export const alarmStateText = (r) => r.timeUnverified ? "系统确认时间待核对 · 请检查闹钟" : r.state === "accepted" ? "系统已接受 · 请核对闹钟" : r.state === "pending" ? "结果不明 · 请核对系统闹钟" : r.state === "cleared" ? "已由你确认移除／响铃结束" : "未创建"

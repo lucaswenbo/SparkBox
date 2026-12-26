@@ -177,7 +177,7 @@ export default {
     })
   },
   onShow() {
-    initInterconnect(true)
+    initInterconnect(true, this)
     this.loadDocs()
     if (!this.reading) restoreScroll(this, "listScroll", "list")
     else this._skHid = 0

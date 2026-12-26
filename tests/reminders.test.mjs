@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import {planAlarm, defaultReminder, parseLocalDate, localDate, validateReminder, reminderSummary, activeAlarm} from '../src/common/engines/reminders.js'
+import {createAgendaCoordinator, mergeAgendaDraft, deleteAgendaDraft} from "../src/common/engines/agenda-store-core.js"
 import {createReminderService, ALARM_LOG_KEY} from '../src/common/engines/reminder-service-core.js'
 
 let passed = 0
@@ -188,12 +189,13 @@ function pageRig(params = {}) {
   const code = ux.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '').replace('export default', 'page =')
   let list = [], readOk = true, saveOk = true, submitted = 0, toast = '', submittedTitle = ''
   const ime = new Map()
-  const ctx = {Date, Math, JSON, REPEAT_OPTIONS: [], WEEK_OPTIONS: [], LEAD_OPTIONS: [], defaultReminder, localDate, parseLocalDate,
+  const coordinator = createAgendaCoordinator({get(o) { readOk ? o.success(JSON.stringify(list)) : o.fail() }, set(o) { if (!saveOk) return o.fail(); list = JSON.parse(o.value); o.success() }})
+  const ctx = {Date, Math, JSON, mergeAgendaDraft, deleteAgendaDraft, bindAgendaStore() {}, bindReminderService() {}, REPEAT_OPTIONS: [], WEEK_OPTIONS: [], LEAD_OPTIONS: [], defaultReminder, localDate, parseLocalDate,
     clockText: (h, m) => h + ':' + m, reminderSummary, planAlarm, activeAlarm, alarmStateText: () => '',
     openGlassIme() {}, consumeGlassIme(t, cb) { if (ime.has(t)) { const s = ime.get(t); ime.delete(t); cb(s) } },
     showToast(s) { toast = s }, triggerGC() {},
-    reminderService: {probe: () => ({available: true, reason: 'available'}), read(cb) { cb(true, []) }, submit(owner, text, cfg, cb) { submitted++; submittedTitle = text; cb({ok: true, reason: 'accepted'}) }},
-    loadAgenda(kind, cb) { cb(readOk, JSON.parse(JSON.stringify(list))) }, saveAgenda(kind, value, cb) { if (saveOk) list = JSON.parse(JSON.stringify(value)); cb(saveOk) }
+    reminderService: {canStopWaiting: () => false, probe: () => ({available: true, reason: 'available'}), read(cb) { cb(true, []) }, submit(owner, text, cfg, cb) { submitted++; submittedTitle = text; cb({ok: true, reason: 'accepted'}) }},
+    loadAgenda(kind, cb) { coordinator.read(kind, cb) }, mutateAgenda(kind, reducer, cb) { coordinator.mutate(kind, reducer, cb) }
   }
   vm.createContext(ctx); vm.runInContext(code, ctx)
   const p = ctx.page, page = Object.assign({}, p.public, JSON.parse(JSON.stringify(p.private)), params)
@@ -238,7 +240,7 @@ await test('原待办页：自定义和快捷添加均先选提醒时间，列�
   const list = [{id: 'a', text: '取快递', done: false, reminder: nowConfig}, {id: 'b', text: '开会', done: false, reminder: nowConfig}]
   let saved = 0
   const ctx = {Date, String, Object, Array, reminderSummary, activeAlarm, alarmStateText: (r) => r.state === 'accepted' ? '系统已接受' : '结果不明',
-    router: {push(o) { routes.push(o) }}, getJson(k, fb, cb) { cb(list) }, setJson() { saved++ },
+    router: {push(o) { routes.push(o) }}, bindAgendaStore() {}, bindReminderService() {}, loadAgenda(k, cb) { cb(true, list) }, mutateAgenda() { saved++ },
     reminderService: {read(cb) { cb(true, [{id: 'al1', owner: 'todo:a', state: 'accepted'}]) }},
     openGlassIme() {}, consumeGlassIme() {}, initInterconnect() {}, subscribeSyncState: () => () => {},
     vibrateShort() {}, showToast() {}, triggerGC() {}, trackScroll() {}, touchScroll() {}, hideScroll() {}, restoreScroll() {}, cancelScrollRestore() {}}
