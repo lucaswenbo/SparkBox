@@ -1230,9 +1230,9 @@ await test("Vela 4 scroll layout safety (no stack inside scroll, flex-shrink: 0,
 await test("v1.0.69 fixes: version bump, 1:1 native header fade/glow, ebook triple-layer persistence, multi-pulse vibrator, scroll-keep", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join("src", "manifest.json"), "utf8"))
   const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"))
-  assert.equal(manifest.versionName, "1.0.71")
-  assert.equal(manifest.versionCode, 171)
-  assert.equal(pkg.version, "1.0.71")
+  assert.equal(manifest.versionName, "1.0.72")
+  assert.equal(manifest.versionCode, 172)
+  assert.equal(pkg.version, "1.0.72")
 
   // 1:1 native 480px PNG dimensions for fade_top (480x112), bg_glow_top (480x210), fade_bottom (480x36)
   const checkPng = (name, w, h) => {

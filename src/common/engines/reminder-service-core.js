@@ -21,7 +21,7 @@ function recoveryEntries(list) {
 // One app-owned service serializes journal changes even after stopping a native wait.
 export function createReminderService(env) {
   let seq = 0, starting = false, waiting = null, journalBusy = false
-  const jobs = [], attempts = {}
+  const jobs = []
   function read(cb) {
     let called = false
     const done = (ok, list) => { if (!called) { called = true; cb(ok, list || []) } }
@@ -72,32 +72,35 @@ export function createReminderService(env) {
     if (!capability.available) return cb({ok: false, reason: capability.reason})
     starting = true
     const record = {id: "al_" + env.now() + "_" + (++seq), owner, title: String(title).slice(0, 48), state: "pending", submittedAt: env.now(), at: plan.at, summary: plan.summary, payload: plan.payload}
-    const attempt = {record, settled: false, notified: false, notify(result) { if (!attempt.notified) { attempt.notified = true; cb(result) } }}
+    const attempt = {settled: false, notified: false, notify(result) { if (!attempt.notified) { attempt.notified = true; const listener = cb; cb = null; listener(result) } }}
     change((list) => {
       if (list.some((r) => r.owner === owner && activeAlarm(r))) return {reason: "已有系统闹钟或结果不明的提交；请先在系统中移除，并在提醒记录中确认"}
-      const protectedRecord = (r) => activeAlarm(r) || !!attempts[r.id]
-      const keep = list.filter(protectedRecord)
+      // Capacity counts only active reminders. Cleared requests may never call back.
+      const keep = list.filter(activeAlarm)
       if (keep.length >= 40) return {reason: "待核对提醒记录已满 40 条，请先核对系统闹钟"}
-      return {list: keep.concat(list.filter((r) => !protectedRecord(r)).slice(-10), [record])}
+      return {list: keep.concat(list.filter((r) => !activeAlarm(r)).slice(-10), [record])}
     }, (saved, result) => {
       starting = false
       if (!saved) return attempt.notify({ok: false, reason: result.reason + "，未调用系统闹钟"})
-      attempts[record.id] = attempt
       const fresh = planAlarm(config, title, env.now())
       function settle(state, reason, timeUnverified) {
         if (attempt.settled) return
         attempt.settled = true
         if (waiting === attempt) waiting = null
         change((list) => {
-          const r = list.find((x) => x.id === record.id)
-          if (!r) return {reason: "原提醒凭据丢失，请检查系统闹钟"}
-          const afterConfirmation = r.state === "cleared"
+          let r = list.find((x) => x.id === record.id)
+          const afterConfirmation = !r || r.state === "cleared"
+          if (!r) {
+            // A cleared record may have aged out of the ten-entry history. Restore
+            // its immutable snapshot for reconciliation without scheduling again.
+            r = Object.assign({}, record)
+            list = list.filter(activeAlarm).concat(list.filter((x) => !activeAlarm(x)).slice(-9), [r])
+          }
           r.state = afterConfirmation ? "pending" : state
           if (timeUnverified || afterConfirmation) r.timeUnverified = true
           return {list, uncertain: !!timeUnverified || afterConfirmation}
         }, (stored, changed) => {
-          delete attempts[record.id]
-          attempt.notify({ok: stored && state === "accepted" && !changed.uncertain, reason: stored ? reason : "系统结果记录失败，状态不明；请检查系统闹钟，勿重复提交"})
+          attempt.notify({ok: stored && state === "accepted" && !changed.uncertain, reason: stored ? (changed.uncertain && !timeUnverified ? "收到已清理请求的迟到结果，请重新核对系统闹钟，勿重复提交" : reason) : "系统结果记录失败，状态不明；请检查系统闹钟，勿重复提交"})
         })
       }
       if (!fresh.ok) return settle("rejected", fresh.reason)
@@ -114,7 +117,7 @@ export function createReminderService(env) {
           }
         }))
       } catch (e) {
-        if (!attempt.settled) { attempt.settled = true; if (waiting === attempt) waiting = null; delete attempts[record.id]; attempt.notify({ok: false, reason: "系统调用中断，结果不明；请核对系统闹钟后再操作"}) }
+        if (!attempt.settled) { attempt.settled = true; if (waiting === attempt) waiting = null; attempt.notify({ok: false, reason: "系统调用中断，结果不明；请核对系统闹钟后再操作"}) }
       }
     })
   }

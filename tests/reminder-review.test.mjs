@@ -202,4 +202,39 @@ await test('异步journal：停止等待后两次迟到结果串行更新，不�
   const log = JSON.parse(a.io.db.get(ALARM_LOG_KEY))
   assert.equal(log.length, 2); assert.ok(log.every((r) => r.state === 'accepted')); assert.equal(answered, 1)
 })
+await test('无回调请求人工清理后释放容量：连续45次可提交，不需要重启', () => {
+  const a = setup(), s = a.app._sbReminders
+  for (let i = 0; i < 45; i++) {
+    s.submit('todo:a', '重复核对', reminders.defaultReminder(Date.now()), () => {})
+    assert.equal(a.calls.length, i + 1, 'cleared attempts must not consume active capacity')
+    assert.equal(s.stopWaiting(), true)
+    const log = JSON.parse(a.io.db.get(ALARM_LOG_KEY)), r = log.find((r) => r.state === 'pending')
+    assert.ok(r)
+    s.confirmRemoved(r.id, (ok) => assert.equal(ok, true))
+    const saved = JSON.parse(a.io.db.get(ALARM_LOG_KEY))
+    assert.equal(saved.filter(reminders.activeAlarm).length, 0)
+    assert.ok(saved.length <= 11, 'cleared callback history must stay bounded')
+  }
+  s.submit('todo:a', '第46次', reminders.defaultReminder(Date.now()), () => {})
+  assert.equal(a.calls.length, 46)
+})
+await test('已清理凭据被历史裁剪后的迟到回调：恢复核对快照，保留新提醒且不再次创建', () => {
+  const a = setup(), s = a.app._sbReminders
+  let firstId
+  for (let i = 0; i < 15; i++) {
+    s.submit('todo:' + i, '待办' + i, reminders.defaultReminder(Date.now()), () => {})
+    s.stopWaiting()
+    const r = JSON.parse(a.io.db.get(ALARM_LOG_KEY)).find((r) => r.state === 'pending')
+    if (!firstId) firstId = r.id
+    s.confirmRemoved(r.id, (ok) => assert.equal(ok, true))
+  }
+  assert.ok(!JSON.parse(a.io.db.get(ALARM_LOG_KEY)).some((r) => r.id === firstId))
+  s.submit('todo:new', '新提醒', reminders.defaultReminder(Date.now()), () => {})
+  const count = a.calls.length
+  a.calls[0].success()
+  const log = JSON.parse(a.io.db.get(ALARM_LOG_KEY)), old = log.find((r) => r.id === firstId)
+  assert.equal(old.state, 'pending'); assert.equal(old.timeUnverified, true)
+  assert.ok(log.some((r) => r.owner === 'todo:new' && r.state === 'pending')); assert.equal(a.calls.length, count)
+  a.calls[0].success(); assert.equal(JSON.parse(a.io.db.get(ALARM_LOG_KEY)).filter((r) => r.id === firstId).length, 1)
+})
 console.log(`\nALL ${passed} REVIEW REGRESSION TESTS PASSED`)

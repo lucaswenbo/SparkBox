@@ -77,13 +77,13 @@ npm test
 
 ### 2. 构建小米 Vela `.rpk` 安装包
 ```bash
-npm run build      # 低内存优化调试包 -> dist/com.lrc.sparkbox.debug.1.0.71.rpk
+npm run build      # 低内存优化调试包 -> dist/com.lrc.sparkbox.debug.1.0.72.rpk
 npm run release    # 正式发布包（需配置 sign/ 签名证书）
 npm run build:jsc  # 正式发布包（QuickJS 字节码模式）
 ```
 使用小米官方 **AIoT-IDE** 打开本目录，即可在手环（胶囊屏）、手环 Pro（矩形屏）、手表 S 系列（圆形屏）模拟器或真机上实时预览与调试。
 
-### 离线日程与待办提醒（1.0.71）
+### 离线日程与待办提醒（1.0.72）
 
 使用方法、安装包下载与实机验收见 [离线提醒使用说明](docs/offline-reminders.md)，官方 API 与兼容边界见 [Vela 闹钟调研](docs/vela-alarm-research.md)。无原生闹钟服务时仅保存事项；官方接口不能指定远期日期、取消或编辑系统闹钟，不以 JS 前台计时器替代。
 
